@@ -58,6 +58,13 @@ def creer_projet(nom: str, description: str = "", slug: str = "", repo_url: str 
 
 
 @mcp.tool()
+def definir_dossier(slug: str, chemin_local: str, repo_url: str = "") -> str:
+    """Note le dossier local d'un projet (et son dépôt), par exemple s'il a été créé depuis le chat de la tour.
+    La tour s'en sert pour savoir si Claude travaille sur ce projet."""
+    return json.dumps(_run(s.set_location, slug, chemin_local, repo_url), ensure_ascii=False)
+
+
+@mcp.tool()
 def changer_phase(slug: str, phase: str) -> str:
     """Change la phase d'un projet : idee, strategie, plan, usine, croissance, exploitation, abandonne.
     Ne passe à la phase suivante qu'après un jalon validé par l'humain."""

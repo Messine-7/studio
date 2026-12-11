@@ -26,6 +26,8 @@ services:
     environment:
       TOWER_DATABASE_URL: postgresql+psycopg://louk:${TOWER_DB_PASSWORD:-louk}@db:5432/louk_tower
       TOWER_ADMIN_TOKEN: ${TOWER_ADMIN_TOKEN:?définis TOWER_ADMIN_TOKEN dans .env}
+      # Vide = chat désactivé, le reste de la tour marche.
+      TOWER_ANTHROPIC_API_KEY: ${TOWER_ANTHROPIC_API_KEY:-}
       TOWER_MCP_ALLOWED_HOSTS: localhost:*,127.0.0.1:*
     ports:
       # Accessible depuis le PC fixe et, via Tailscale, depuis l'iPhone.

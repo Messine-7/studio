@@ -1,7 +1,7 @@
 // Briques de l'interface, partagées entre les pages.
 import { useState } from "react";
 import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, X } from "lucide-react";
-import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post } from "./lib.js";
+import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post, since } from "./lib.js";
 
 export function Ago({ iso }) {
   return <time dateTime={iso} title={fullDate(iso)}>{ago(iso)}</time>;
@@ -25,12 +25,39 @@ export function Skeleton() {
   );
 }
 
-export function Section({ title, count, empty, children }) {
+export function Section({ title, count, empty, action, children }) {
   return (
     <section className="block">
-      <h2>{title}{count > 0 && <span className="count">{count}</span>}</h2>
+      <div className="block-head"><h2>{title}{count > 0 && <span className="count">{count}</span>}</h2>{action}</div>
       {count === 0 ? <p className="quiet">{empty}</p> : children}
     </section>
+  );
+}
+
+// Ce que fait Claude Code sur un projet, d'après les hooks du plugin.
+export function WorkState({ work, idle }) {
+  if (work?.state === "actif") return <p className="work on"><span className="dot" aria-hidden="true" />Claude travaille depuis {since(work.started_at)}</p>;
+  if (work?.state === "attente") return <p className="work wait"><Clock size={16} aria-hidden="true" />Claude attend ta réponse depuis {since(work.updated_at)}</p>;
+  if (!idle) return null;
+  return <p className="work"><span className="dot" aria-hidden="true" />Claude ne travaille pas{work && <> · dernière activité {ago(work.updated_at)}</>}</p>;
+}
+
+// Sessions en cours, y compris hors des projets de la tour.
+export function Sessions({ sessions, projects }) {
+  return (
+    <ul className="rows">
+      {sessions.map((w) => {
+        const project = projects.find((p) => p.id === w.project_id);
+        return (
+          <li key={w.session_id}>
+            <div>
+              <strong>{project ? <a href={`#/projet/${project.slug}`}>{project.name}</a> : folder(w.folder) || "Dossier inconnu"}</strong>
+              <WorkState work={w} />
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }
 
@@ -118,7 +145,7 @@ export function Projects({ projects }) {
     return (
       <div className="empty">
         <p>Aucun projet pour l'instant.</p>
-        <p>Dans Claude Code, lance <code>/louk-studio:nouveau-projet</code> suivi de ton idée.</p>
+        <p>Décris ton idée à Claude avec le bouton « Nouveau projet ».</p>
       </div>
     );
   return (
@@ -130,6 +157,7 @@ export function Projects({ projects }) {
               <strong>{p.name}</strong>
               <span className="strip-desc">{p.description}</span>
             </span>
+            <WorkState work={p.work} />
             <PhaseTrack phase={p.phase} />
             {p.pending_validations > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.pending_validations} à valider</span>}
           </a>

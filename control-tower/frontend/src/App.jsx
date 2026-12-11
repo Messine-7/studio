@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, CircleCheck, Inbox, LayoutGrid, Settings, TowerControl } from "lucide-react";
-import { Alert, Milestone, Projects, Runs, Section, Skeleton } from "./components.jsx";
+import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Settings, TowerControl } from "lucide-react";
+import Chat from "./Chat.jsx";
+import { Alert, Milestone, Projects, Runs, Section, Sessions, Skeleton } from "./components.jsx";
 import ProjectView from "./ProjectView.jsx";
 import { api, getToken, saveToken } from "./lib.js";
 
@@ -29,8 +30,8 @@ function useRoute() {
   return route;
 }
 
-function Head({ children }) {
-  return <header className="page-head"><h1>{children}</h1></header>;
+function Head({ children, action }) {
+  return <header className="page-head"><h1>{children}</h1>{action}</header>;
 }
 
 function SettingsView() {
@@ -62,14 +63,15 @@ export default function App() {
   const [data, setData] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState("");
+  const [chat, setChat] = useState(null); // fil ouvert : slug du projet, "" pour un nouveau, null si fermé
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api("/projects"), api("/milestones?status=en_attente"), api("/agent-runs?limit=50")])
-      .then(([projects, pending, runs]) => {
+    Promise.all([api("/projects"), api("/milestones?status=en_attente"), api("/agent-runs?limit=50"), api("/work")])
+      .then(([projects, pending, runs, sessions]) => {
         if (!alive) return;
-        setData({ projects, pending, runs });
+        setData({ projects, pending, runs, sessions });
         setError("");
       })
       .catch((e) => alive && setError(e.message));
@@ -78,10 +80,15 @@ export default function App() {
     };
   }, [refreshKey]);
 
-  // Rafraîchit toutes les 30 s, et dès que l'écran de l'iPhone se rallume.
+  // Quitter un projet ferme sa conversation.
+  useEffect(() => {
+    setChat((open) => (open && (page !== "projet" || slug !== open) ? null : open));
+  }, [page, slug]);
+
+  // Rafraîchit toutes les 10 s, et dès que l'écran de l'iPhone se rallume.
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && refresh();
-    const timer = setInterval(onVisible, 30000);
+    const timer = setInterval(onVisible, 10000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
@@ -89,17 +96,27 @@ export default function App() {
     };
   }, [refresh]);
 
-  const { projects = [], pending = [], runs = [] } = data || {};
+  const { projects = [], pending = [], runs = [], sessions = [] } = data || {};
   // Le slug d'un jalon vient de l'API ; on l'affiche sous le nom du projet.
   const nameOf = (s) => projects.find((p) => p.slug === s)?.name || s;
   const active = page === "projet" ? "projets" : page;
 
+  const newProject = (
+    <button className="primary" onClick={() => setChat("")}><Plus size={18} aria-hidden="true" />Nouveau projet</button>
+  );
+
   let view;
   if (page === "reglages") view = <SettingsView />;
-  else if (page === "projet") view = <ProjectView key={slug} slug={slug} refreshKey={refreshKey} onChange={refresh} />;
+  else if (page === "projet") view = <ProjectView key={slug} slug={slug} work={projects.find((p) => p.slug === slug)?.work} refreshKey={refreshKey} onChange={refresh} />;
   else if (!data) view = error ? null : <Skeleton />;
-  else if (page === "projets") view = <><Head>Projets</Head><Projects projects={projects} /></>;
-  else if (page === "activite") view = <><Head>Activité des agents</Head><Runs runs={runs} /></>;
+  else if (page === "projets") view = <><Head action={newProject}>Projets</Head><Projects projects={projects} /></>;
+  else if (page === "activite") view = (
+    <>
+      <Head>Activité des agents</Head>
+      <Section title="En ce moment" count={sessions.length} empty="Claude ne travaille sur aucun projet."><Sessions sessions={sessions} projects={projects} /></Section>
+      <Section title="Missions terminées"><Runs runs={runs} /></Section>
+    </>
+  );
   else
     view = (
       <>
@@ -115,7 +132,7 @@ export default function App() {
             </div>
           </div>
         )}
-        <Section title="Projets"><Projects projects={projects} /></Section>
+        <Section title="Projets" action={newProject}><Projects projects={projects} /></Section>
         <Section title="Dernières missions"><Runs runs={runs.slice(0, 5)} /></Section>
       </>
     );
@@ -138,6 +155,22 @@ export default function App() {
         {error && page !== "projet" && page !== "reglages" && <Alert onRetry={refresh}>{error}</Alert>}
         {view}
       </main>
+      {page === "projet" && chat === null && (
+        <button className="primary chat-open" onClick={() => setChat(slug)}><MessageCircle size={20} aria-hidden="true" />Parler à Claude</button>
+      )}
+      {chat !== null && (
+        <Chat
+          key={chat}
+          slug={chat}
+          name={nameOf(chat)}
+          onClose={() => setChat(null)}
+          onCreated={(project) => {
+            refresh();
+            setChat(project.slug);
+            window.location.hash = `#/projet/${project.slug}`;
+          }}
+        />
+      )}
     </div>
   );
 }

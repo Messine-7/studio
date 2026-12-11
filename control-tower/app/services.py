@@ -5,9 +5,11 @@ Seule `decide_milestone`, exposée par l'API et protégée par le jeton admin, l
 """
 
 import re
+from datetime import datetime, timedelta, timezone
 from typing import Any
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from . import models as m
@@ -75,6 +77,15 @@ def create_project(
 def set_phase(db: Session, slug: str, phase: str) -> m.Project:
     project = get_project(db, slug)
     project.phase = _check(phase, m.PHASES, "phase")
+    db.commit()
+    return project
+
+
+def set_location(db: Session, slug: str, local_path: str, repo_url: str = "") -> m.Project:
+    project = get_project(db, slug)
+    project.local_path = local_path
+    if repo_url:
+        project.repo_url = repo_url
     db.commit()
     return project
 
@@ -216,6 +227,76 @@ def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str =
     db.add(run)
     db.commit()
     return run
+
+
+# --- Sessions Claude Code en cours -------------------------------------------
+
+# Sans nouvelle depuis ce délai, la session est tenue pour arrêtée (PC éteint, fenêtre fermée d'un coup).
+WORK_TIMEOUT = {"actif": timedelta(minutes=20), "attente": timedelta(hours=12)}
+# Le signal d'un outil part en arrière-plan : il peut arriver juste après la fin du tour.
+LATE_SIGNAL = timedelta(seconds=10)
+
+
+def _utc(value: datetime) -> datetime:
+    return value if value.tzinfo else value.replace(tzinfo=timezone.utc)  # SQLite perd le fuseau
+
+
+def _norm_path(path: str) -> str:
+    """Chemin comparable entre Windows (D:\\X) et WSL (/mnt/d/X)."""
+    path = re.sub(r"^/mnt/([a-z])(?=/|$)", r"\1:", path.strip().replace("\\", "/").lower())
+    return path.rstrip("/")
+
+
+def project_of_folder(db: Session, folder: str) -> m.Project | None:
+    """Projet dont le dossier contient `folder` ; le plus précis s'il y en a plusieurs."""
+    target = _norm_path(folder) + "/"
+    paths = [(_norm_path(p.local_path), p) for p in list_projects(db) if p.local_path.strip()]
+    found = [(path, p) for path, p in paths if path and target.startswith(path + "/")]
+    return max(found, key=lambda x: len(x[0]))[1] if found else None
+
+
+def log_work(db: Session, session_id: str, event: str, folder: str = "") -> None:
+    """event : debut (message de l'humain), activite (outil terminé), attente (question à l'humain), fin."""
+    _check(event, ["debut", "activite", "attente", "fin"], "event")
+    work = db.scalar(select(m.WorkSession).where(m.WorkSession.session_id == session_id))
+    if work is None:
+        if event == "fin":
+            return
+        work = m.WorkSession(session_id=session_id, state="fini", updated_at=m.now() - LATE_SIGNAL)
+        db.add(work)
+    if event == "activite" and work.state == "fini" and m.now() - _utc(work.updated_at) < LATE_SIGNAL:
+        return
+    if event == "debut" or (work.state == "fini" and event != "fin"):
+        work.started_at = m.now()
+    work.state = {"debut": "actif", "activite": "actif", "attente": "attente", "fin": "fini"}[event]
+    work.updated_at = m.now()
+    if folder:
+        work.folder = folder[:300]
+        project = project_of_folder(db, folder)
+        work.project_id = project.id if project else None
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()  # deux signaux simultanés de la même session : le premier suffit
+
+
+def recent_work(db: Session, limit: int = 100) -> list[dict[str, Any]]:
+    """Sessions récentes, celles qui attendent l'humain puis celles qui travaillent en tête."""
+    rows = db.scalars(select(m.WorkSession).order_by(m.WorkSession.updated_at.desc()).limit(limit))
+    out = []
+    for work in rows:
+        state = work.state
+        if state in WORK_TIMEOUT and m.now() - _utc(work.updated_at) > WORK_TIMEOUT[state]:
+            state = "fini"
+        out.append({
+            "session_id": work.session_id,
+            "project_id": work.project_id,
+            "folder": work.folder,
+            "state": state,
+            "started_at": _utc(work.started_at).isoformat(),
+            "updated_at": _utc(work.updated_at).isoformat(),
+        })
+    return sorted(out, key=lambda x: ["attente", "actif", "fini"].index(x["state"]))
 
 
 # --- Vues complètes ----------------------------------------------------------

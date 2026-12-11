@@ -11,6 +11,8 @@ class Settings(BaseSettings):
     # Jeton exigé pour valider ou refuser un jalon depuis l'interface.
     # Vide = pas de contrôle (déconseillé hors du PC fixe).
     admin_token: str = ""
+    # Clé API Claude du chat de l'interface. Vide = chat désactivé.
+    anthropic_api_key: str = ""
     # Noms d'hôte acceptés par le serveur MCP (protection contre le DNS rebinding).
     mcp_allowed_hosts: str = "localhost:*,127.0.0.1:*"
 

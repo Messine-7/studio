@@ -110,6 +110,34 @@ class Decision(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 
+class WorkSession(Base):
+    """Une session Claude Code et ce qu'elle fait, alimentée par les hooks du plugin."""
+
+    __tablename__ = "work_sessions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    session_id: Mapped[str] = mapped_column(String(100), unique=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True, nullable=True)
+    folder: Mapped[str] = mapped_column(String(300), default="")
+    state: Mapped[str] = mapped_column(String(16))  # actif, attente ou fini
+    started_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class ChatMessage(Base):
+    """Un message du chat de l'interface. Sans projet : le fil « nouveau projet »."""
+
+    __tablename__ = "chat_messages"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int | None] = mapped_column(ForeignKey("projects.id"), index=True, nullable=True)
+    role: Mapped[str] = mapped_column(String(16))  # "user" ou "assistant"
+    content: Mapped[str] = mapped_column(Text)
+    # Proposition de projet affichée sous la réponse : nom, description, resume.
+    proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
 class AgentRun(Base):
     """Journal d'activité des agents, alimenté par le hook SubagentStop du plugin."""
 

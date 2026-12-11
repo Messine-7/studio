@@ -34,11 +34,12 @@ git push -u origin main
 
 ```bash
 cd control-tower
-cp .env.example .env        # puis change les deux valeurs
+cp .env.example .env        # puis change les valeurs
 docker compose up -d --build
 ```
 
 - Interface : http://localhost:8010 (saisis ton `TOWER_ADMIN_TOKEN` dans Réglages pour pouvoir valider).
+- Chat avec Claude : mets une clé API (https://platform.claude.com, facturée à l'usage) dans `TOWER_ANTHROPIC_API_KEY`, puis relance la commande ci-dessus. Sans clé, seul le chat est désactivé.
 - Depuis l'iPhone : lance une fois `tailscale serve --bg --set-path=/tower http://127.0.0.1:8010` sur le PC, puis ouvre https://<nom-complet-tailscale-du-pc>/tower (la racine reste au RAG local).
 - Ports : 8010 (API, MCP, interface) et 5435 (base, local uniquement), choisis pour ne pas gêner le RAG local (8000, 5433) ni ArchivizAI en dev (8001, 5434).
 
@@ -72,6 +73,7 @@ Puis dans Claude Code : `/louk-studio:etude-strategique audit`. Les agents écri
 ## Garde-fous
 - Aucun outil MCP ne permet aux agents de valider un jalon : seule l'interface le fait, avec ton jeton.
 - Hook `PreToolUse` : refuse l'écriture d'un fichier `.env` et son ajout à git.
+- Hooks de session : la tour affiche sur chaque projet si Claude travaille, attend ta réponse ou s'est arrêté.
 - Hook `SubagentStop` : chaque fin de mission d'agent est journalisée dans la tour (« Activité récente »).
 - Rien n'est publié, dépensé ni déployé sans jalon validé.
 

@@ -57,7 +57,7 @@ export function saveToken(value) {
   }
 }
 
-export async function api(path, options = {}) {
+async function request(path, options = {}) {
   let res;
   // Adresse relative : la tour marche à la racine (localhost:8010) comme sous /tower (Tailscale).
   try {
@@ -73,9 +73,31 @@ export async function api(path, options = {}) {
     const body = await res.json().catch(() => ({}));
     throw new Error(typeof body.detail === "string" ? body.detail : `Erreur ${res.status}`);
   }
-  return res.json();
+  return res;
 }
+export const api = async (path, options) => (await request(path, options)).json();
 export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+// Réponse de Claude au fil de l'eau : une ligne JSON par événement.
+export async function streamChat(project, message, onEvent) {
+  const res = await request("/chat", { method: "POST", body: JSON.stringify({ project, message }) });
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let rest = "";
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) return;
+    const lines = (rest + decoder.decode(value, { stream: true })).split("\n");
+    rest = lines.pop();
+    for (const line of lines) onEvent(JSON.parse(line));
+  }
+}
+
+// Depuis combien de temps, sans « il y a ».
+export function since(iso) {
+  const min = Math.max(0, Math.floor((Date.now() - new Date(iso)) / 60000));
+  return min < 1 ? "moins d'une minute" : min < 60 ? `${min} min` : `${Math.floor(min / 60)} h`;
+}
 
 export function fullDate(iso) {
   return iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "";

@@ -2,6 +2,7 @@
 
 import json
 import os
+from types import SimpleNamespace
 
 os.environ["TOWER_DATABASE_URL"] = "sqlite://"
 os.environ["TOWER_ADMIN_TOKEN"] = "secret-test"
@@ -9,7 +10,7 @@ os.environ["TOWER_ADMIN_TOKEN"] = "secret-test"
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
 
-from app import mcp_server  # noqa: E402
+from app import chat, mcp_server  # noqa: E402
 from app.db import Base, engine  # noqa: E402
 from app.main import app, safe_file  # noqa: E402
 
@@ -146,3 +147,172 @@ def test_l_interface_ne_sert_que_ses_fichiers(tmp_path):
     assert safe_file(root, "index.html") is not None
     assert safe_file(root, "../secret.txt") is None
     assert safe_file(root, str(secret)) is None
+
+
+# --- Chat -------------------------------------------------------------------
+
+class FakeClaude:
+    """Remplace le client Anthropic : renvoie un texte et, au besoin, une proposition de projet."""
+
+    def __init__(self, text="Bonjour", tool_input=None, stop_reason=None, error=None):
+        blocks = [SimpleNamespace(type="text", text=text)]
+        if tool_input:
+            blocks.append(SimpleNamespace(type="tool_use", input=tool_input))
+        self.final = SimpleNamespace(content=blocks, stop_reason=stop_reason or ("tool_use" if tool_input else "end_turn"))
+        self.text, self.error, self.calls = text, error, []
+        self.beta = SimpleNamespace(messages=self)
+
+    async def __aenter__(self):
+        return self
+
+    async def __aexit__(self, *_):
+        return False
+
+    def stream(self, **kwargs):
+        self.calls.append(kwargs)
+        return self
+
+    @property
+    async def text_stream(self):
+        if self.error:
+            raise self.error
+        yield self.text
+
+    async def get_final_message(self):
+        return self.final
+
+
+@pytest.fixture
+def claude(monkeypatch):
+    def install(**kwargs):
+        fake = FakeClaude(**kwargs)
+        monkeypatch.setattr(chat, "make_client", lambda: fake)
+        return fake
+
+    monkeypatch.setattr(chat.settings, "anthropic_api_key", "cle-test")
+    return install
+
+
+def send(client, message, project=""):
+    r = client.post("/api/chat", json={"project": project, "message": message}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    return [json.loads(line) for line in r.text.splitlines()]
+
+
+def thread(client, project=""):
+    return client.get(f"/api/chat?project={project}", headers=ADMIN).json()
+
+
+def test_chat_exige_le_jeton_et_la_cle(client, monkeypatch):
+    monkeypatch.setattr(chat.settings, "anthropic_api_key", "")
+    assert client.get("/api/chat").status_code == 401
+    assert client.post("/api/chat", json={"message": "x"}).status_code == 401
+    assert client.delete("/api/chat").status_code == 401
+    assert client.post("/api/chat/project", json={"name": "x"}).status_code == 401
+    assert thread(client)["configured"] is False
+    assert client.post("/api/chat", json={"message": "x"}, headers=ADMIN).status_code == 422
+    assert thread(client)["messages"] == []
+
+
+def test_chat_d_un_projet(client, claude):
+    tool("creer_projet", nom="ArchivizAI")
+    tool("signaler_bug", slug="archivizai", titre="Connexion e-mail refusée")
+    fake = claude(text="Il y a un bug.")
+    events = send(client, "Où en est-on ?", "archivizai")
+    assert [e["type"] for e in events] == ["text", "done"]
+    call = fake.calls[0]
+    assert "Connexion e-mail refusée" in call["system"] and call["tools"] == []
+
+    send(client, "Et ensuite ?", "archivizai")
+    assert [x["role"] for x in fake.calls[1]["messages"]] == ["user", "assistant", "user"]
+    lu = thread(client, "archivizai")
+    assert len(lu["messages"]) == 4 and lu["busy"] is False
+    assert thread(client)["messages"] == []  # les fils ne se mélangent pas
+
+    assert client.delete("/api/chat?project=archivizai", headers=ADMIN).status_code == 200
+    assert thread(client, "archivizai")["messages"] == []
+    assert client.get("/api/chat?project=inconnu", headers=ADMIN).status_code == 404
+
+
+def test_chat_nouveau_projet(client, claude):
+    idea = {"nom": "Ma Raclette", "description": "Calcule les parts", "resume": "Cible : familles"}
+    fake = claude(text="Je propose :", tool_input=idea)
+    events = send(client, "Une appli de raclette")
+    assert events[-1]["message"]["proposal"] == idea
+    assert client.get("/api/projects").json() == []  # Claude propose, il ne crée pas
+
+    send(client, "Change le nom")
+    assert "Cible : familles" in fake.calls[1]["messages"][-1]["content"]
+
+    body = {"name": "Raclette", "description": idea["description"], "summary": idea["resume"]}
+    r = client.post("/api/chat/project", json=body, headers=ADMIN)
+    assert r.status_code == 201 and r.json()["slug"] == "raclette"
+    overview = client.get("/api/projects/raclette").json()
+    assert overview["project"]["phase"] == "idee"
+    assert overview["decisions"][0]["rationale"] == "Cible : familles"
+    # La conversation suit le projet, et le fil « nouveau projet » repart à vide.
+    assert len(thread(client, "raclette")["messages"]) == 4
+    assert thread(client)["messages"] == []
+    assert client.post("/api/chat/project", json=body, headers=ADMIN).status_code == 422
+
+
+@pytest.mark.parametrize("panne", [{"error": RuntimeError("coupure")}, {"stop_reason": "refusal"}])
+def test_chat_echec_ne_laisse_pas_de_message(client, claude, panne):
+    claude(**panne)
+    assert send(client, "Bonjour")[-1]["type"] == "error"
+    lu = thread(client)
+    assert lu["messages"] == [] and lu["busy"] is False
+
+
+# --- Claude travaille-t-il ? --------------------------------------------------
+
+def work(client, event, session="s1", folder=r"d:\data\Archi\backend"):
+    r = client.post("/api/work", json={"session_id": session, "event": event, "folder": folder})
+    assert r.status_code == 204, r.text
+    found = client.get("/api/projects").json()[0]["work"]
+    return found and found["state"]
+
+
+def test_etat_du_travail_de_claude(client, monkeypatch):
+    tool("creer_projet", nom="Archi", chemin_local=r"D:\DATA\Archi")
+    assert client.get("/api/projects").json()[0]["work"] is None
+    assert work(client, "fin") is None  # fin d'une session inconnue : rien à noter
+    assert work(client, "debut") == "actif"
+    assert work(client, "attente") == "attente"
+    assert work(client, "activite") == "actif"
+    assert work(client, "fin") == "fini"
+    assert client.get("/api/work").json() == []
+    assert work(client, "activite") == "fini"  # signal en retard, ignoré
+    assert work(client, "debut", session="s2") == "actif"  # une autre session prend le dessus
+
+    # Sans nouvelle depuis longtemps, la session est tenue pour arrêtée.
+    from app import models, services
+
+    later = models.now() + services.WORK_TIMEOUT["actif"] * 2
+    monkeypatch.setattr(services.m, "now", lambda: later)
+    assert client.get("/api/projects").json()[0]["work"]["state"] == "fini"
+
+
+def test_session_rattachee_au_bon_projet(client):
+    from app import services
+    from app.db import SessionLocal
+
+    tool("creer_projet", nom="Parent", chemin_local="D:/DATA")
+    tool("creer_projet", nom="Archi", chemin_local="D:\\DATA\\Archi\\")
+    tool("creer_projet", nom="Sans dossier")
+    with SessionLocal() as db:
+        slug = lambda f: getattr(services.project_of_folder(db, f), "slug", None)  # noqa: E731
+        assert slug("/mnt/d/data/archi/x") == "archi"
+        assert slug("D:\\DATA\\Archi2") == "parent"
+        assert slug("C:\\ailleurs") is None and slug("") is None
+
+
+def test_dossier_d_un_projet_cree_sans_chemin(client):
+    tool("creer_projet", nom="Archi", chemin_local="D:/DATA/Archi")
+    tool("creer_projet", nom="Raclette")
+    assert tool("definir_dossier", slug="raclette", chemin_local="D:/DATA/Raclette")["local_path"] == "D:/DATA/Raclette"
+    assert "erreur" in tool("definir_dossier", slug="inconnu", chemin_local="x")
+
+
+def test_signal_de_travail_invalide_refuse(client):
+    assert client.post("/api/work", json={"session_id": "s", "event": "x"}).status_code == 422

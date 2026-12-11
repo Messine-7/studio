@@ -3,9 +3,11 @@
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from pydantic import BaseModel
+from fastapi.responses import StreamingResponse
+from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
+from . import chat
 from . import services as s
 from .config import settings
 from .db import get_session
@@ -26,6 +28,8 @@ def handle(fn, *args, **kwargs):
         raise HTTPException(status_code=404, detail=str(exc)) from exc
     except s.Invalid as exc:
         raise HTTPException(status_code=422, detail=str(exc)) from exc
+    except chat.Busy as exc:
+        raise HTTPException(status_code=409, detail=str(exc)) from exc
 
 
 class ProjectIn(BaseModel):
@@ -55,6 +59,23 @@ class AgentRunIn(BaseModel):
     summary: str = ""
 
 
+class ChatIn(BaseModel):
+    project: str = ""  # vide = fil « nouveau projet »
+    message: str = Field(max_length=20000)
+
+
+class ChatProjectIn(BaseModel):
+    name: str = Field(max_length=200)
+    description: str = ""
+    summary: str = ""
+
+
+class WorkIn(BaseModel):
+    session_id: str = Field(min_length=1, max_length=100)
+    event: str  # debut, activite, attente ou fin
+    folder: str = ""
+
+
 @router.get("/health")
 def health():
     return {"status": "ok"}
@@ -67,7 +88,10 @@ def list_projects(db: DB):
     counts: dict[int, int] = {}
     for milestone in pending:
         counts[milestone.project_id] = counts.get(milestone.project_id, 0) + 1
-    return [{**s.to_dict(p), "pending_validations": counts.get(p.id, 0)} for p in projects]
+    work: dict[int, dict] = {}
+    for session in s.recent_work(db):
+        work.setdefault(session["project_id"], session)  # la plus importante vient en premier
+    return [{**s.to_dict(p), "pending_validations": counts.get(p.id, 0), "work": work.get(p.id)} for p in projects]
 
 
 @router.post("/projects", dependencies=[Depends(require_admin)], status_code=201)
@@ -106,6 +130,42 @@ def log_agent_run(body: AgentRunIn, db: DB):
     return s.to_dict(s.log_agent_run(db, **body.model_dump()))
 
 
+@router.post("/work", status_code=204)
+def log_work(body: WorkIn, db: DB):
+    """Appelé par les hooks du plugin : dit si une session Claude Code travaille, et dans quel dossier."""
+    handle(s.log_work, db, body.session_id, body.event, body.folder)
+
+
+@router.get("/work")
+def current_work(db: DB):
+    return [x for x in s.recent_work(db) if x["state"] != "fini"]
+
+
 @router.get("/agent-runs")
 def agent_runs(db: DB, limit: int = 50):
     return [s.to_dict(x) for x in s.recent_agent_runs(db, min(limit, 200))]
+
+
+# --- Chat avec Claude : toujours protégé, car chaque message coûte de l'argent ---
+
+@router.get("/chat", dependencies=[Depends(require_admin)])
+def chat_read(db: DB, project: str = ""):
+    return handle(chat.read, db, project)
+
+
+@router.post("/chat", dependencies=[Depends(require_admin)])
+async def chat_send(body: ChatIn, db: DB):
+    queue = handle(chat.start, db, body.project, body.message)
+    db.close()  # la réponse peut durer : on ne garde pas la connexion ouverte
+    return StreamingResponse(chat.events(queue), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
+
+
+@router.delete("/chat", dependencies=[Depends(require_admin)])
+def chat_clear(db: DB, project: str = ""):
+    handle(chat.clear, db, project)
+    return {"status": "ok"}
+
+
+@router.post("/chat/project", dependencies=[Depends(require_admin)], status_code=201)
+def chat_create_project(body: ChatProjectIn, db: DB):
+    return s.to_dict(handle(chat.create_project, db, body.name, body.description, body.summary))
