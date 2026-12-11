@@ -59,8 +59,9 @@ export function saveToken(value) {
 
 export async function api(path, options = {}) {
   let res;
+  // Adresse relative : la tour marche à la racine (localhost:8010) comme sous /tower (Tailscale).
   try {
-    res = await fetch(`/api${path}`, {
+    res = await fetch(`api${path}`, {
       ...options,
       headers: { "Content-Type": "application/json", "X-Tower-Token": token },
     });

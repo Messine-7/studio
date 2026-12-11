@@ -15,4 +15,4 @@
 - Interface refaite dans `control-tower/frontend/`.
 - Faille corrigée dans `control-tower/app/main.py` (`safe_file`), avec un test. À reprendre dans toute appli qui sert son interface par l'API.
 - `control-tower/.dockerignore` : les `node_modules` de Windows n'entrent plus dans l'image.
-- Accès iPhone : `tailscale serve --bg --https=8010 http://127.0.0.1:8010`.
+- Accès iPhone : `tailscale serve --bg --set-path=/tower http://127.0.0.1:8010` ; les chemins de l'interface sont relatifs (`base: "./"` dans `vite.config.js`).
