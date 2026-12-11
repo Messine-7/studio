@@ -1,0 +1,35 @@
+# Tour de contrôle LOUK sur le PC fixe.
+# Ports choisis pour ne pas gêner le RAG local (8000, 5433) ni ArchivizAI en dev (8001, 5434).
+services:
+  db:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: louk
+      POSTGRES_PASSWORD: ${TOWER_DB_PASSWORD:-louk}
+      POSTGRES_DB: louk_tower
+    volumes:
+      - tower_pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U louk -d louk_tower"]
+      interval: 5s
+      retries: 10
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      db:
+        condition: service_healthy
+    environment:
+      TOWER_DATABASE_URL: postgresql+psycopg://louk:${TOWER_DB_PASSWORD:-louk}@db:5432/louk_tower
+      TOWER_ADMIN_TOKEN: ${TOWER_ADMIN_TOKEN:?définis TOWER_ADMIN_TOKEN dans .env}
+      TOWER_MCP_ALLOWED_HOSTS: localhost:*,127.0.0.1:*
+    ports:
+      # Accessible depuis le PC fixe et, via Tailscale, depuis l'iPhone.
+      - "8010:8000"
+
+volumes:
+  tower_pgdata:

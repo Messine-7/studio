@@ -1,0 +1,87 @@
+/* Charte LOUK : maquette blanche, un seul accent bleu acier. */
+:root {
+  --bg: #f6f7f8;
+  --surface: #ffffff;
+  --ink: #1d232a;
+  --muted: #6b7480;
+  --line: #e3e6ea;
+  --accent: #4a6f94;
+  --accent-soft: #e8eef4;
+  --danger: #a3403a;
+  --shadow: 0 1px 2px rgba(20, 30, 40, 0.06), 0 4px 16px rgba(20, 30, 40, 0.05);
+  font-family: Inter, "Segoe UI", system-ui, -apple-system, sans-serif;
+  color: var(--ink);
+  background: var(--bg);
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+button, input, textarea { font: inherit; }
+
+.layout { display: grid; grid-template-columns: 240px 1fr; min-height: 100vh; }
+
+aside {
+  background: var(--surface);
+  border-right: 1px solid var(--line);
+  padding: 24px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.brand { font-weight: 700; font-size: 20px; letter-spacing: 0.08em; margin-bottom: 20px; }
+.brand span { display: block; font-weight: 400; font-size: 12px; letter-spacing: 0; color: var(--muted); }
+.nav-title { font-size: 12px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); margin: 16px 8px 4px; }
+.nav {
+  display: flex; justify-content: space-between; align-items: center;
+  border: 0; background: none; text-align: left; padding: 8px 10px; border-radius: 8px; cursor: pointer; color: var(--ink);
+}
+.nav:hover { background: var(--bg); }
+.nav.active { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.badge { background: var(--accent); color: #fff; border-radius: 10px; font-size: 12px; padding: 1px 8px; }
+.token { margin-top: auto; font-size: 12px; color: var(--muted); display: flex; flex-direction: column; gap: 4px; }
+.token input { border: 1px solid var(--line); border-radius: 8px; padding: 6px 8px; }
+
+main { padding: 32px; max-width: 1000px; width: 100%; }
+h2 { margin: 0 0 16px; font-size: 22px; }
+h3.section { margin: 32px 0 12px; font-size: 15px; color: var(--muted); font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; }
+.project-head { display: flex; align-items: center; gap: 12px; }
+.project-head h2 { margin: 0; }
+
+.card { background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); padding: 18px 20px; margin-bottom: 14px; }
+.card header { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.card h3 { margin: 10px 0 6px; font-size: 17px; }
+.milestone.en_attente { border-left: 3px solid var(--accent); }
+.milestone.refuse { opacity: 0.75; }
+.summary { white-space: pre-wrap; line-height: 1.5; margin: 6px 0; }
+.files { margin: 8px 0; padding-left: 18px; }
+.verdict { color: var(--muted); font-size: 14px; }
+
+.tag { font-size: 12px; padding: 2px 8px; border-radius: 6px; background: var(--bg); color: var(--muted); }
+.tag.accent { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.muted { color: var(--muted); }
+.small-text { font-size: 13px; padding: 0 8px; }
+.error { color: var(--danger); }
+
+.decide textarea { width: 100%; min-height: 60px; border: 1px solid var(--line); border-radius: 8px; padding: 8px; margin-top: 8px; resize: vertical; }
+.buttons, .inline-buttons { display: flex; gap: 8px; margin-top: 8px; }
+.inline-buttons { margin: 0; }
+button { border: 1px solid var(--line); background: var(--surface); border-radius: 8px; padding: 8px 16px; cursor: pointer; }
+button:hover { border-color: var(--accent); }
+button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+button.small { padding: 3px 10px; font-size: 13px; }
+
+.table-wrap { overflow-x: auto; background: var(--surface); border-radius: 12px; box-shadow: var(--shadow); }
+table { width: 100%; border-collapse: collapse; font-size: 14px; }
+th, td { text-align: left; padding: 10px 14px; border-bottom: 1px solid var(--line); vertical-align: top; }
+th { color: var(--muted); font-weight: 600; font-size: 12px; text-transform: uppercase; letter-spacing: 0.04em; }
+tr:last-child td { border-bottom: 0; }
+.clip { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+code { font-size: 12.5px; background: var(--bg); padding: 1px 5px; border-radius: 4px; }
+
+/* iPhone */
+@media (max-width: 720px) {
+  .layout { grid-template-columns: 1fr; }
+  aside { border-right: 0; border-bottom: 1px solid var(--line); padding: 16px; }
+  .token { margin-top: 12px; }
+  main { padding: 16px; }
+}

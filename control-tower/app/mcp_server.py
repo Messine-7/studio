@@ -1,0 +1,112 @@
+"""Serveur MCP de la tour de contrôle : les outils que Claude Code et ses agents peuvent appeler.
+
+Volontairement absent : tout outil qui valide ou refuse un jalon. Les agents
+demandent une validation, puis lisent la réponse ; seul l'humain décide.
+"""
+
+import json
+from typing import Any
+
+from mcp.server.mcpserver import MCPServer
+
+from . import services as s
+from .db import SessionLocal
+
+mcp = MCPServer(
+    name="louk-tower",
+    instructions=(
+        "Tour de contrôle du studio LOUK. Lis l'état d'un projet avec lire_projet avant d'agir. "
+        "Dépose chaque livrable avec deposer_livrable. À un jalon (go_no_go, stack, mise_en_prod, "
+        "contenus, budget_pub), appelle demander_validation puis arrête-toi : seul l'humain valide, "
+        "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer."
+    ),
+)
+
+
+def _run(fn, *args, **kwargs) -> Any:
+    with SessionLocal() as db:
+        try:
+            result = fn(db, *args, **kwargs)
+        except (s.NotFound, s.Invalid) as exc:
+            return {"erreur": str(exc)}
+        if isinstance(result, list):
+            return [s.to_dict(x) for x in result]
+        if isinstance(result, dict):
+            return result
+        return s.to_dict(result)
+
+
+@mcp.tool()
+def lister_projets() -> str:
+    """Liste les projets du studio avec leur phase."""
+    return json.dumps(_run(s.list_projects), ensure_ascii=False)
+
+
+@mcp.tool()
+def lire_projet(slug: str) -> str:
+    """Renvoie tout l'état d'un projet : jalons, features, bugs, livrables, décisions."""
+    return json.dumps(_run(s.project_overview, slug), ensure_ascii=False)
+
+
+@mcp.tool()
+def creer_projet(nom: str, description: str = "", slug: str = "", repo_url: str = "", chemin_local: str = "") -> str:
+    """Crée un projet dans la tour de contrôle (phase « idee »)."""
+    return json.dumps(
+        _run(s.create_project, nom, description=description, slug=slug, repo_url=repo_url, local_path=chemin_local),
+        ensure_ascii=False,
+    )
+
+
+@mcp.tool()
+def changer_phase(slug: str, phase: str) -> str:
+    """Change la phase d'un projet : idee, strategie, plan, usine, croissance, exploitation, abandonne.
+    Ne passe à la phase suivante qu'après un jalon validé par l'humain."""
+    return json.dumps(_run(s.set_phase, slug, phase), ensure_ascii=False)
+
+
+@mcp.tool()
+def demander_validation(
+    slug: str, type_jalon: str, titre: str, resume: str, livrables: list[str] | None = None, agent: str = "directeur"
+) -> str:
+    """Demande à l'humain de valider un jalon. type_jalon : go_no_go, stack, mise_en_prod, contenus,
+    budget_pub ou autre. resume : ce que l'humain doit savoir pour décider, en quelques lignes.
+    livrables : chemins des fichiers à lire. Après l'appel, arrête-toi et attends la décision."""
+    return json.dumps(
+        _run(s.request_validation, slug, type_jalon, titre, resume, livrables, requested_by=agent), ensure_ascii=False
+    )
+
+
+@mcp.tool()
+def lire_validation(id_jalon: int) -> str:
+    """Lit l'état d'une demande de validation : en_attente, valide ou refuse, avec le commentaire de l'humain."""
+    return json.dumps(_run(s.get_milestone, id_jalon), ensure_ascii=False)
+
+
+@mcp.tool()
+def deposer_livrable(slug: str, agent: str, titre: str, chemin: str = "", resume: str = "") -> str:
+    """Enregistre un livrable produit par un agent (le fichier reste dans le dépôt du projet)."""
+    return json.dumps(_run(s.add_deliverable, slug, agent, titre, chemin, resume), ensure_ascii=False)
+
+
+@mcp.tool()
+def proposer_feature(slug: str, titre: str, description: str = "", source: str = "", priorite: str = "moyenne") -> str:
+    """Propose une feature (priorite : basse, moyenne, haute). Elle attend le tri de l'humain."""
+    return json.dumps(_run(s.propose_feature, slug, titre, description, source, priorite), ensure_ascii=False)
+
+
+@mcp.tool()
+def signaler_bug(slug: str, titre: str, description: str = "", gravite: str = "moyenne", source: str = "") -> str:
+    """Signale un bug (gravite : basse, moyenne, haute)."""
+    return json.dumps(_run(s.report_bug, slug, titre, description, gravite, source), ensure_ascii=False)
+
+
+@mcp.tool()
+def mettre_a_jour_bug(id_bug: int, statut: str, lien_pr: str = "") -> str:
+    """Change le statut d'un bug : ouvert, en_cours, corrige, ferme."""
+    return json.dumps(_run(s.update_bug, id_bug, statut, lien_pr), ensure_ascii=False)
+
+
+@mcp.tool()
+def enregistrer_decision(slug: str, titre: str, justification: str = "", auteur: str = "") -> str:
+    """Note une décision technique ou produit prise par un agent, avec sa justification."""
+    return json.dumps(_run(s.record_decision, slug, titre, justification, auteur), ensure_ascii=False)

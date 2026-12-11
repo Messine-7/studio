@@ -1,0 +1,18 @@
+"""Réglages de la tour de contrôle, lus dans l'environnement (ou un fichier .env)."""
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(env_file=".env", env_prefix="TOWER_", extra="ignore")
+
+    # Base PostgreSQL du studio (port 5435 sur le PC fixe, voir docker-compose.yml).
+    database_url: str = "postgresql+psycopg://louk:louk@localhost:5435/louk_tower"
+    # Jeton exigé pour valider ou refuser un jalon depuis l'interface.
+    # Vide = pas de contrôle (déconseillé hors du PC fixe).
+    admin_token: str = ""
+    # Noms d'hôte acceptés par le serveur MCP (protection contre le DNS rebinding).
+    mcp_allowed_hosts: str = "localhost:*,127.0.0.1:*"
+
+
+settings = Settings()

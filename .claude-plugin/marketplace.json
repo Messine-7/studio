@@ -1,0 +1,14 @@
+{
+  "name": "louk",
+  "description": "Marketplace privée du studio LOUK",
+  "owner": {
+    "name": "Lucas Messina"
+  },
+  "plugins": [
+    {
+      "name": "louk-studio",
+      "source": "./plugin",
+      "description": "Agents, skills et hooks du studio LOUK"
+    }
+  ]
+}

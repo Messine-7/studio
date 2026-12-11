@@ -1,0 +1,9 @@
+# Plugin louk-studio
+
+Agents, skills et hooks du studio LOUK pour Claude Code. Il se connecte à la tour de contrôle (serveur MCP `louk-tower`, http://localhost:8010/mcp/), qui doit tourner sur la même machine.
+
+- `agents/` : département Stratégie (V1).
+- `skills/` : règles du directeur et commandes `/louk-studio:*`.
+- `hooks/` + `scripts/` : journal des agents dans la tour, protection des fichiers `.env`. Les scripts tournent avec Node, déjà présent avec Claude Code.
+
+Installation et usage : voir le README à la racine du dépôt studio.

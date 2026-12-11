@@ -1,0 +1,11 @@
+---
+name: reprendre
+description: Relit dans la tour de contrôle les décisions de l'humain sur les jalons d'un projet LOUK et reprend le travail là où il s'était arrêté. À utiliser en début de session ou quand l'humain dit avoir validé ou refusé un jalon.
+---
+
+1. `lire_projet` sur le projet courant (ou `lister_projets` si aucun n'est évident).
+2. Pour chaque jalon récemment décidé :
+   - **validé** : applique la suite prévue (après `go_no_go` → `/louk-studio:plan-produit` ; après `stack` → usine, V2), `changer_phase` si besoin, en tenant compte du commentaire ;
+   - **refusé** : lis le commentaire, corrige les livrables concernés avec les agents compétents, puis redemande la validation avec un nouveau résumé qui dit ce qui a changé.
+3. S'il reste des jalons `en_attente`, ne fais rien qui en dépend : dis à l'humain lesquels l'attendent.
+4. Applique `journal-second-brain` si un jalon a été décidé depuis la dernière fois.

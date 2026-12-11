@@ -1,0 +1,20 @@
+{
+  "description": "Garde-fous du studio LOUK : journal des agents dans la tour de contrôle, protection des secrets.",
+  "hooks": {
+    "SubagentStop": [
+      {
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/log-agent-run.mjs\"", "timeout": 10 }
+        ]
+      }
+    ],
+    "PreToolUse": [
+      {
+        "matcher": "Write|Edit|Bash",
+        "hooks": [
+          { "type": "command", "command": "node \"${CLAUDE_PLUGIN_ROOT}/scripts/guard-secrets.mjs\"", "timeout": 10 }
+        ]
+      }
+    ]
+  }
+}

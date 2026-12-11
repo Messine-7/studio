@@ -1,0 +1,16 @@
+{
+  "name": "louk-studio",
+  "displayName": "LOUK Studio",
+  "description": "Agence dev + marketing simulée par des agents : stratégie, plan produit, puis (V2+) usine, croissance, exploitation. Pilotée par la tour de contrôle LOUK.",
+  "version": "0.1.1",
+  "author": {
+    "name": "Lucas Messina"
+  },
+  "repository": "https://github.com/Messine-7/studio",
+  "mcpServers": {
+    "louk-tower": {
+      "type": "http",
+      "url": "http://localhost:8010/mcp/"
+    }
+  }
+}
