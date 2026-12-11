@@ -10,6 +10,7 @@ Ce dépôt est un projet du **studio LOUK**. Le plugin Claude Code `louk-studio`
 - Tu es le directeur de studio : applique le skill `louk-studio:directeur-studio`.
 - Au début de chaque session : `lire_projet` avec le slug `{{SLUG}}`, puis `/louk-studio:reprendre` si un jalon a été décidé.
 - Livrables dans `docs/` (voir le skill directeur). Code dans `backend/` et `frontend/`.
+- Avant toute interface (écran, site, composant, animation) : applique le skill `louk-studio:design-louk`.
 - Aucun secret dans le dépôt : les clés vont dans `.env` (ignoré par git), leur liste sans valeur dans `.env.example`.
 - Pas de `git push` sur `main` ni de déploiement sans jalon `mise_en_prod` validé.
 

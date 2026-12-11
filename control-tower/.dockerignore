@@ -1,0 +1,6 @@
+# Les dépendances sont installées dans l'image : ne jamais y copier celles de Windows, ni les secrets.
+.env
+.venv
+**/__pycache__
+frontend/node_modules
+frontend/dist

@@ -11,7 +11,7 @@ from fastapi.testclient import TestClient  # noqa: E402
 
 from app import mcp_server  # noqa: E402
 from app.db import Base, engine  # noqa: E402
-from app.main import app  # noqa: E402
+from app.main import app, safe_file  # noqa: E402
 
 ADMIN = {"X-Tower-Token": "secret-test"}
 
@@ -135,3 +135,14 @@ def test_mcp_repond_en_http(client):
     )
     assert r.status_code == 200, r.text
     assert "louk-tower" in r.text
+
+
+def test_l_interface_ne_sert_que_ses_fichiers(tmp_path):
+    root = tmp_path / "dist"
+    root.mkdir()
+    (root / "index.html").write_text("ok")
+    secret = tmp_path / "secret.txt"
+    secret.write_text("secret")
+    assert safe_file(root, "index.html") is not None
+    assert safe_file(root, "../secret.txt") is None
+    assert safe_file(root, str(secret)) is None

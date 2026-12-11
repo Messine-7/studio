@@ -1,314 +1,142 @@
 import { useCallback, useEffect, useState } from "react";
+import { Activity, CircleCheck, Inbox, LayoutGrid, Settings, TowerControl } from "lucide-react";
+import { Alert, Milestone, Projects, Runs, Section, Skeleton } from "./components.jsx";
+import ProjectView from "./ProjectView.jsx";
+import { api, getToken, saveToken } from "./lib.js";
 
-const KIND_LABELS = {
-  go_no_go: "Go / no-go",
-  stack: "Stack",
-  mise_en_prod: "Mise en prod",
-  contenus: "Contenus",
-  budget_pub: "Budget pub",
-  autre: "Autre",
-};
-const PHASE_LABELS = {
-  idee: "Idée",
-  strategie: "Stratégie",
-  plan: "Plan",
-  usine: "Usine",
-  croissance: "Croissance",
-  exploitation: "Exploitation",
-  abandonne: "Abandonné",
-};
+const PAGES = [
+  ["", "À valider", Inbox],
+  ["projets", "Projets", LayoutGrid],
+  ["activite", "Activité", Activity],
+  ["reglages", "Réglages", Settings],
+];
 
-function getToken() {
-  try {
-    return localStorage.getItem("louk-tower-token") || "";
-  } catch {
-    return "";
-  }
-}
-
-function saveToken(value) {
-  try {
-    localStorage.setItem("louk-tower-token", value);
-  } catch {
-    /* stockage indisponible : le jeton reste en mémoire */
-  }
-}
-
-async function api(path, options = {}) {
-  const res = await fetch(`/api${path}`, {
-    ...options,
-    headers: { "Content-Type": "application/json", "X-Tower-Token": getToken(), ...(options.headers || {}) },
-  });
-  if (!res.ok) {
-    const body = await res.json().catch(() => ({}));
-    throw new Error(body.detail || `Erreur ${res.status}`);
-  }
-  return res.json();
-}
-
-function date(iso) {
-  if (!iso) return "";
-  return new Date(iso).toLocaleString("fr-FR", { dateStyle: "short", timeStyle: "short" });
-}
-
-function Milestone({ item, onDecided }) {
-  const [comment, setComment] = useState("");
-  const [error, setError] = useState("");
-  const pending = item.status === "en_attente";
-
-  async function decide(status) {
-    setError("");
-    try {
-      await api(`/milestones/${item.id}/decision`, { method: "POST", body: JSON.stringify({ status, comment }) });
-      onDecided();
-    } catch (e) {
-      setError(e.message);
-    }
-  }
-
-  return (
-    <article className={`card milestone ${item.status}`}>
-      <header>
-        <span className="tag accent">{KIND_LABELS[item.kind] || item.kind}</span>
-        <span className="tag">{item.project_slug}</span>
-        <span className="muted">{date(item.requested_at)} · {item.requested_by}</span>
-      </header>
-      <h3>{item.title}</h3>
-      <p className="summary">{item.summary}</p>
-      {item.deliverables?.length > 0 && (
-        <ul className="files">
-          {item.deliverables.map((d) => (
-            <li key={d}>
-              <code>{d}</code>
-            </li>
-          ))}
-        </ul>
-      )}
-      {pending ? (
-        <div className="decide">
-          <textarea
-            placeholder="Commentaire pour les agents (facultatif)"
-            value={comment}
-            onChange={(e) => setComment(e.target.value)}
-          />
-          <div className="buttons">
-            <button className="primary" onClick={() => decide("valide")}>Valider</button>
-            <button onClick={() => decide("refuse")}>Refuser</button>
-          </div>
-          {error && <p className="error">{error}</p>}
-        </div>
-      ) : (
-        <p className="verdict">
-          {item.status === "valide" ? "Validé" : "Refusé"} le {date(item.decided_at)}
-          {item.decision_comment && ` — ${item.decision_comment}`}
-        </p>
-      )}
-    </article>
-  );
-}
-
-function Table({ rows, columns, empty }) {
-  if (!rows.length) return <p className="muted">{empty}</p>;
-  return (
-    <div className="table-wrap">
-      <table>
-        <thead>
-          <tr>{columns.map((c) => <th key={c.key}>{c.label}</th>)}</tr>
-        </thead>
-        <tbody>
-          {rows.map((r) => (
-            <tr key={r.id}>{columns.map((c) => <td key={c.key}>{c.render ? c.render(r) : r[c.key]}</td>)}</tr>
-          ))}
-        </tbody>
-      </table>
-    </div>
-  );
-}
-
-function ProjectView({ slug, refreshKey, onChange }) {
-  const [data, setData] = useState(null);
-  const [error, setError] = useState("");
-
+// La page vit dans l'adresse (#/projet/slug) : le geste « retour » de l'iPhone fonctionne.
+function useRoute() {
+  const read = () => {
+    const [page = "", slug = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
+    return { page, slug };
+  };
+  const [route, setRoute] = useState(read);
   useEffect(() => {
-    api(`/projects/${slug}`).then(setData).catch((e) => setError(e.message));
-  }, [slug, refreshKey]);
+    const onChange = () => {
+      setRoute(read());
+      window.scrollTo(0, 0);
+    };
+    window.addEventListener("hashchange", onChange);
+    return () => window.removeEventListener("hashchange", onChange);
+  }, []);
+  return route;
+}
 
-  async function setFeature(id, status) {
-    try {
-      await api(`/features/${id}/status`, { method: "POST", body: JSON.stringify({ status }) });
-      onChange();
-    } catch (e) {
-      setError(e.message);
-    }
-  }
+function Head({ children }) {
+  return <header className="page-head"><h1>{children}</h1></header>;
+}
 
-  if (error) return <p className="error">{error}</p>;
-  if (!data) return <p className="muted">Chargement…</p>;
-  const { project, milestones, features, bugs, deliverables, decisions } = data;
-
+function SettingsView() {
+  const [value, setValue] = useState(getToken());
+  const [saved, setSaved] = useState(false);
   return (
-    <section>
-      <div className="project-head">
-        <h2>{project.name}</h2>
-        <span className="tag accent">{PHASE_LABELS[project.phase] || project.phase}</span>
-      </div>
-      {project.description && <p className="muted">{project.description}</p>}
-
-      <h3 className="section">Jalons</h3>
-      {milestones.length ? (
-        milestones.map((m) => <Milestone key={m.id} item={{ ...m, project_slug: slug }} onDecided={onChange} />)
-      ) : (
-        <p className="muted">Aucun jalon pour l'instant.</p>
-      )}
-
-      <h3 className="section">Features proposées</h3>
-      <Table
-        rows={features}
-        empty="Aucune feature."
-        columns={[
-          { key: "title", label: "Feature" },
-          { key: "priority", label: "Priorité" },
-          { key: "source", label: "Source" },
-          {
-            key: "status",
-            label: "Statut",
-            render: (f) =>
-              f.status === "proposee" ? (
-                <span className="inline-buttons">
-                  <button className="small primary" onClick={() => setFeature(f.id, "acceptee")}>Accepter</button>
-                  <button className="small" onClick={() => setFeature(f.id, "refusee")}>Refuser</button>
-                </span>
-              ) : (
-                f.status
-              ),
-          },
-        ]}
-      />
-
-      <h3 className="section">Bugs</h3>
-      <Table
-        rows={bugs}
-        empty="Aucun bug signalé."
-        columns={[
-          { key: "title", label: "Bug" },
-          { key: "severity", label: "Gravité" },
-          { key: "status", label: "Statut" },
-          { key: "source", label: "Source" },
-        ]}
-      />
-
-      <h3 className="section">Livrables</h3>
-      <Table
-        rows={deliverables}
-        empty="Aucun livrable."
-        columns={[
-          { key: "title", label: "Livrable" },
-          { key: "agent", label: "Agent" },
-          { key: "path", label: "Fichier", render: (d) => <code>{d.path}</code> },
-          { key: "created_at", label: "Date", render: (d) => date(d.created_at) },
-        ]}
-      />
-
-      <h3 className="section">Décisions</h3>
-      <Table
-        rows={decisions}
-        empty="Aucune décision."
-        columns={[
-          { key: "title", label: "Décision" },
-          { key: "author", label: "Auteur" },
-          { key: "created_at", label: "Date", render: (d) => date(d.created_at) },
-        ]}
-      />
-    </section>
+    <>
+      <Head>Réglages</Head>
+      <form
+        className="settings"
+        onSubmit={(e) => {
+          e.preventDefault();
+          saveToken(value.trim());
+          setSaved(true);
+        }}
+      >
+        <label htmlFor="token">Jeton admin</label>
+        <p className="quiet">Il te permet de valider les jalons depuis cet appareil. C'est la valeur de <code>TOWER_ADMIN_TOKEN</code> dans <code>control-tower/.env</code>, sur le PC fixe.</p>
+        <input id="token" type="password" autoComplete="off" value={value} onChange={(e) => { setValue(e.target.value); setSaved(false); }} />
+        <button className="primary" type="submit">Enregistrer le jeton</button>
+        <p className="quiet" role="status">{saved && "Jeton enregistré sur cet appareil."}</p>
+      </form>
+    </>
   );
 }
 
 export default function App() {
-  const [projects, setProjects] = useState([]);
-  const [pending, setPending] = useState([]);
-  const [runs, setRuns] = useState([]);
-  const [selected, setSelected] = useState(null);
+  const { page, slug } = useRoute();
+  const [data, setData] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
-  const [token, setToken] = useState(getToken());
   const [error, setError] = useState("");
-
   const refresh = useCallback(() => setRefreshKey((k) => k + 1), []);
 
   useEffect(() => {
-    Promise.all([api("/projects"), api("/milestones?status=en_attente"), api("/agent-runs?limit=15")])
-      .then(([p, m, r]) => {
-        setProjects(p);
-        setPending(m);
-        setRuns(r);
+    let alive = true;
+    Promise.all([api("/projects"), api("/milestones?status=en_attente"), api("/agent-runs?limit=50")])
+      .then(([projects, pending, runs]) => {
+        if (!alive) return;
+        setData({ projects, pending, runs });
         setError("");
       })
-      .catch((e) => setError(e.message));
+      .catch((e) => alive && setError(e.message));
+    return () => {
+      alive = false;
+    };
   }, [refreshKey]);
 
+  // Rafraîchit toutes les 30 s, et dès que l'écran de l'iPhone se rallume.
   useEffect(() => {
-    const timer = setInterval(refresh, 30000);
-    return () => clearInterval(timer);
+    const onVisible = () => document.visibilityState === "visible" && refresh();
+    const timer = setInterval(onVisible, 30000);
+    document.addEventListener("visibilitychange", onVisible);
+    return () => {
+      clearInterval(timer);
+      document.removeEventListener("visibilitychange", onVisible);
+    };
   }, [refresh]);
+
+  const { projects = [], pending = [], runs = [] } = data || {};
+  // Le slug d'un jalon vient de l'API ; on l'affiche sous le nom du projet.
+  const nameOf = (s) => projects.find((p) => p.slug === s)?.name || s;
+  const active = page === "projet" ? "projets" : page;
+
+  let view;
+  if (page === "reglages") view = <SettingsView />;
+  else if (page === "projet") view = <ProjectView key={slug} slug={slug} refreshKey={refreshKey} onChange={refresh} />;
+  else if (!data) view = error ? null : <Skeleton />;
+  else if (page === "projets") view = <><Head>Projets</Head><Projects projects={projects} /></>;
+  else if (page === "activite") view = <><Head>Activité des agents</Head><Runs runs={runs} /></>;
+  else
+    view = (
+      <>
+        <Head>À valider</Head>
+        {pending.length ? (
+          pending.map((m) => <Milestone key={m.id} item={m} projectName={nameOf(m.project_slug)} onDecided={refresh} />)
+        ) : (
+          <div className="clear">
+            <CircleCheck size={28} aria-hidden="true" />
+            <div>
+              <p><strong>Aucune décision en attente</strong></p>
+              <p>Les agents te sollicitent ici au prochain jalon.</p>
+            </div>
+          </div>
+        )}
+        <Section title="Projets"><Projects projects={projects} /></Section>
+        <Section title="Dernières missions"><Runs runs={runs.slice(0, 5)} /></Section>
+      </>
+    );
 
   return (
     <div className="layout">
-      <aside>
-        <div className="brand">
-          LOUK<span>Tour de contrôle</span>
-        </div>
-        <button className={`nav ${selected === null ? "active" : ""}`} onClick={() => setSelected(null)}>
-          À valider {pending.length > 0 && <span className="badge">{pending.length}</span>}
-        </button>
-        <p className="nav-title">Projets</p>
-        {projects.map((p) => (
-          <button
-            key={p.slug}
-            className={`nav ${selected === p.slug ? "active" : ""}`}
-            onClick={() => setSelected(p.slug)}
-          >
-            {p.name}
-            {p.pending_validations > 0 && <span className="badge">{p.pending_validations}</span>}
-          </button>
+      <nav className="rail" aria-label="Navigation principale">
+        <a className="brand" href="#/"><TowerControl size={28} strokeWidth={1.75} aria-hidden="true" /><span>LOUK<small>Tour de contrôle</small></span></a>
+        {PAGES.map(([key, label, Icon]) => (
+          <a key={key} className="nav" href={`#/${key}`} aria-current={active === key ? "page" : undefined}>
+            <span className="nav-icon">
+              <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
+              {key === "" && pending.length > 0 && <span className="badge" aria-label={`${pending.length} en attente`}>{pending.length}</span>}
+            </span>
+            {label}
+          </a>
         ))}
-        {!projects.length && <p className="muted small-text">Les agents créent les projets.</p>}
-        <label className="token">
-          Jeton admin
-          <input
-            type="password"
-            value={token}
-            onChange={(e) => {
-              setToken(e.target.value);
-              saveToken(e.target.value);
-            }}
-            placeholder="TOWER_ADMIN_TOKEN"
-          />
-        </label>
-      </aside>
-
+      </nav>
       <main>
-        {error && <p className="error">{error}</p>}
-        {selected === null ? (
-          <section>
-            <h2>À valider</h2>
-            {pending.length ? (
-              pending.map((m) => <Milestone key={m.id} item={m} onDecided={refresh} />)
-            ) : (
-              <p className="muted">Rien à valider : les agents travaillent.</p>
-            )}
-            <h3 className="section">Activité récente des agents</h3>
-            <Table
-              rows={runs}
-              empty="Aucune activité enregistrée."
-              columns={[
-                { key: "agent_type", label: "Agent" },
-                { key: "summary", label: "Dernier message", render: (r) => <span className="clip">{r.summary}</span> },
-                { key: "created_at", label: "Date", render: (r) => date(r.created_at) },
-              ]}
-            />
-          </section>
-        ) : (
-          <ProjectView slug={selected} refreshKey={refreshKey} onChange={refresh} />
-        )}
+        {error && page !== "projet" && page !== "reglages" && <Alert onRetry={refresh}>{error}</Alert>}
+        {view}
       </main>
     </div>
   );

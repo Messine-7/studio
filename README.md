@@ -38,8 +38,8 @@ cp .env.example .env        # puis change les deux valeurs
 docker compose up -d --build
 ```
 
-- Interface : http://localhost:8010 (saisis ton `TOWER_ADMIN_TOKEN` en bas à gauche pour pouvoir valider).
-- Depuis l'iPhone : http://<nom-tailscale-du-pc>:8010.
+- Interface : http://localhost:8010 (saisis ton `TOWER_ADMIN_TOKEN` dans Réglages pour pouvoir valider).
+- Depuis l'iPhone : lance une fois `tailscale serve --bg --https=8010 http://127.0.0.1:8010` sur le PC, puis ouvre https://<nom-complet-tailscale-du-pc>:8010.
 - Ports : 8010 (API, MCP, interface) et 5435 (base, local uniquement), choisis pour ne pas gêner le RAG local (8000, 5433) ni ArchivizAI en dev (8001, 5434).
 
 ### 2. Installer le plugin dans Claude Code

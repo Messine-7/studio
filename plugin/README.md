@@ -4,6 +4,7 @@ Agents, skills et hooks du studio LOUK pour Claude Code. Il se connecte à la to
 
 - `agents/` : département Stratégie (V1).
 - `skills/` : règles du directeur et commandes `/louk-studio:*`.
+- `skills/design-louk` et les skills de design qu'il choisit : `impeccable` (Apache 2.0), `design-taste-frontend`, `emil-design-eng` et `choreograph` (MIT). Copies tierces, licence dans chaque dossier.
 - `hooks/` + `scripts/` : journal des agents dans la tour, protection des fichiers `.env`. Les scripts tournent avec Node, déjà présent avec Claude Code.
 
 Installation et usage : voir le README à la racine du dépôt studio.

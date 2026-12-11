@@ -1,0 +1,158 @@
+// Briques de l'interface, partagées entre les pages.
+import { useState } from "react";
+import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, X } from "lucide-react";
+import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post } from "./lib.js";
+
+export function Ago({ iso }) {
+  return <time dateTime={iso} title={fullDate(iso)}>{ago(iso)}</time>;
+}
+
+export function Alert({ children, onRetry }) {
+  return (
+    <div className="alert" role="alert">
+      <CircleAlert size={20} aria-hidden="true" />
+      <span>{children}</span>
+      {onRetry && <button onClick={onRetry}>Réessayer</button>}
+    </div>
+  );
+}
+
+export function Skeleton() {
+  return (
+    <div className="skeletons" role="status" aria-label="Chargement">
+      <div /><div /><div />
+    </div>
+  );
+}
+
+export function Section({ title, count, empty, children }) {
+  return (
+    <section className="block">
+      <h2>{title}{count > 0 && <span className="count">{count}</span>}</h2>
+      {count === 0 ? <p className="quiet">{empty}</p> : children}
+    </section>
+  );
+}
+
+// Signature de la tour : la route du projet, de l'idée à l'exploitation.
+export function PhaseTrack({ phase }) {
+  const current = PHASES.findIndex(([key]) => key === phase);
+  if (current < 0) return <p className="track-label">{phase === "abandonne" ? "Projet abandonné" : phase}</p>;
+  return (
+    <div className="track-box">
+      <ol className="track" aria-label="Avancement du projet">
+        {PHASES.map(([key, label], i) => (
+          <li key={key} className={i < current ? "done" : i === current ? "now" : ""} aria-current={i === current ? "step" : undefined}>
+            <span>{label}</span>
+          </li>
+        ))}
+      </ol>
+      <p className="track-label" aria-hidden="true">{PHASES[current][1]}, étape {current + 1} sur {PHASES.length}</p>
+    </div>
+  );
+}
+
+const MILESTONE_STATE = {
+  en_attente: [Clock, "En attente de ta décision"],
+  valide: [CircleCheck, "Validé"],
+  refuse: [CircleX, "Refusé"],
+};
+
+export function Milestone({ item, projectName, onDecided }) {
+  const [comment, setComment] = useState("");
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState("");
+  const [Icon, label] = MILESTONE_STATE[item.status] || MILESTONE_STATE.en_attente;
+
+  async function decide(status) {
+    setError("");
+    setBusy(status);
+    try {
+      await post(`/milestones/${item.id}/decision`, { status, comment });
+      onDecided();
+    } catch (e) {
+      setError(e.message);
+      setBusy("");
+    }
+  }
+
+  return (
+    <article className={`milestone ${item.status}`}>
+      <p className="state"><Icon size={18} aria-hidden="true" />{label}</p>
+      <h3>{item.title}</h3>
+      <p className="meta">
+        {projectName && <><a href={`#/projet/${item.project_slug}`}>{projectName}</a> · </>}
+        {KIND_LABELS[item.kind] || item.kind} · demandé par {agentName(item.requested_by)}, <Ago iso={item.requested_at} />
+      </p>
+      {item.summary && <p className="prose">{item.summary}</p>}
+      {item.deliverables?.length > 0 && (
+        <ul className="files">
+          {item.deliverables.map((d) => <li key={d}><FileText size={16} aria-hidden="true" /><code>{d}</code></li>)}
+        </ul>
+      )}
+      {item.status === "en_attente" ? (
+        <div className="decide">
+          <label>
+            Commentaire pour les agents <span>(facultatif)</span>
+            <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
+          </label>
+          <div className="buttons">
+            <button className="primary" disabled={!!busy} onClick={() => decide("valide")}>
+              <Check size={18} aria-hidden="true" />{busy === "valide" ? "Validation…" : "Valider"}
+            </button>
+            <button className="danger" disabled={!!busy} onClick={() => decide("refuse")}>
+              <X size={18} aria-hidden="true" />{busy === "refuse" ? "Refus…" : "Refuser"}
+            </button>
+          </div>
+          {error && <Alert>{error}</Alert>}
+        </div>
+      ) : (
+        <p className="meta">Le {fullDate(item.decided_at)}{item.decision_comment && ` : « ${item.decision_comment} »`}</p>
+      )}
+    </article>
+  );
+}
+
+export function Projects({ projects }) {
+  if (!projects.length)
+    return (
+      <div className="empty">
+        <p>Aucun projet pour l'instant.</p>
+        <p>Dans Claude Code, lance <code>/louk-studio:nouveau-projet</code> suivi de ton idée.</p>
+      </div>
+    );
+  return (
+    <ul className="strips">
+      {projects.map((p) => (
+        <li key={p.slug}>
+          <a className="strip" href={`#/projet/${p.slug}`}>
+            <span>
+              <strong>{p.name}</strong>
+              <span className="strip-desc">{p.description}</span>
+            </span>
+            <PhaseTrack phase={p.phase} />
+            {p.pending_validations > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.pending_validations} à valider</span>}
+          </a>
+        </li>
+      ))}
+    </ul>
+  );
+}
+
+export function Runs({ runs }) {
+  if (!runs.length) return <p className="quiet">Aucune mission d'agent enregistrée.</p>;
+  return (
+    <ul className="rows">
+      {runs.map((r) => (
+        <li key={r.id}>
+          <div>
+            <strong>{agentName(r.agent_type)}</strong>
+            <p className="clip">{r.summary || "Mission terminée"}</p>
+            {r.cwd && <p className="meta">{folder(r.cwd)}</p>}
+          </div>
+          <Ago iso={r.created_at} />
+        </li>
+      ))}
+    </ul>
+  );
+}

@@ -1,0 +1,90 @@
+// Accès à l'API, libellés et dates.
+
+export const KIND_LABELS = {
+  go_no_go: "Go / no-go",
+  stack: "Stack",
+  mise_en_prod: "Mise en prod",
+  contenus: "Contenus",
+  budget_pub: "Budget pub",
+  autre: "Autre",
+};
+export const PHASES = [
+  ["idee", "Idée"],
+  ["strategie", "Stratégie"],
+  ["plan", "Plan"],
+  ["usine", "Usine"],
+  ["croissance", "Croissance"],
+  ["exploitation", "Exploitation"],
+];
+export const FEATURE_LABELS = { proposee: "Proposée", acceptee: "Acceptée", refusee: "Refusée", planifiee: "Planifiée", livree: "Livrée" };
+export const BUG_LABELS = { ouvert: "Ouvert", en_cours: "En cours", corrige: "Corrigé", ferme: "Fermé" };
+const AGENT_LABELS = {
+  "coach-idee": "Coach idée",
+  "avocat-du-diable": "Avocat du diable",
+  "veilleur-marche": "Veilleur marché",
+  "analyste-marche": "Analyste marché",
+  "analyste-finance": "Analyste finance",
+  "juriste-rgpd": "Juriste RGPD",
+  "product-owner": "Product owner",
+  directeur: "Directeur",
+};
+
+export function agentName(type) {
+  const key = (type || "").replace(/^louk-studio:/, "");
+  if (!key || key === "inconnu") return "Agent non identifié";
+  return AGENT_LABELS[key] || key;
+}
+
+// Dernier dossier d'un chemin Windows ou Linux.
+export function folder(path) {
+  return (path || "").split(/[\\/]/).filter(Boolean).pop() || "";
+}
+
+// Le jeton reste aussi en mémoire : en navigation privée, le stockage peut être refusé.
+let token = "";
+try {
+  token = localStorage.getItem("louk-tower-token") || "";
+} catch {
+  /* stockage indisponible */
+}
+export const getToken = () => token;
+export function saveToken(value) {
+  token = value;
+  try {
+    localStorage.setItem("louk-tower-token", value);
+  } catch {
+    /* stockage indisponible */
+  }
+}
+
+export async function api(path, options = {}) {
+  let res;
+  try {
+    res = await fetch(`/api${path}`, {
+      ...options,
+      headers: { "Content-Type": "application/json", "X-Tower-Token": token },
+    });
+  } catch {
+    throw new Error("La tour ne répond pas. Vérifie que le PC fixe est allumé et Tailscale connecté.");
+  }
+  if (!res.ok) {
+    if (res.status === 401) throw new Error("Jeton admin manquant ou faux : corrige-le dans Réglages.");
+    const body = await res.json().catch(() => ({}));
+    throw new Error(typeof body.detail === "string" ? body.detail : `Erreur ${res.status}`);
+  }
+  return res.json();
+}
+export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+
+export function fullDate(iso) {
+  return iso ? new Date(iso).toLocaleString("fr-FR", { dateStyle: "long", timeStyle: "short" }) : "";
+}
+export function ago(iso) {
+  if (!iso) return "";
+  const d = new Date(iso);
+  const min = Math.floor((Date.now() - d) / 60000);
+  if (min < 1) return "à l'instant";
+  if (min < 60) return `il y a ${min} min`;
+  if (min < 1440) return `il y a ${Math.floor(min / 60)} h`;
+  return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}

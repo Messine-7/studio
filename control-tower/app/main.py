@@ -32,6 +32,13 @@ app = FastAPI(title="LOUK · Tour de contrôle", lifespan=lifespan)
 app.include_router(router)
 app.mount("/mcp", mcp_app)
 
+
+def safe_file(root: Path, path: str) -> Path | None:
+    """Fichier de `root` demandé par l'URL, ou None s'il n'existe pas ou sort du dossier (`..`, chemin absolu)."""
+    target = (root / path).resolve()
+    return target if target.is_relative_to(root.resolve()) and target.is_file() else None
+
+
 # Interface React construite (frontend/dist), servie par l'API comme dans le RAG local.
 dist = Path(__file__).resolve().parent.parent / "frontend" / "dist"
 if dist.exists():
@@ -39,7 +46,4 @@ if dist.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        target = dist / path
-        if path and target.is_file():
-            return FileResponse(target)
-        return FileResponse(dist / "index.html")
+        return FileResponse(safe_file(dist, path) or dist / "index.html")
