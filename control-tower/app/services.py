@@ -307,7 +307,18 @@ def record_decision(db: Session, slug: str, title: str, rationale: str = "", aut
     return decision
 
 
-def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str = "", summary: str = "") -> m.AgentRun:
+STUDIO_AGENT_PREFIX = "louk-studio:"
+
+
+def is_studio_agent(agent_type: str) -> bool:
+    """Seuls les agents du plugin comptent : les sous-agents internes de Claude Code
+    (résumés de conversation, recherches) n'ont pas de nom et encombraient le journal."""
+    return agent_type.startswith(STUDIO_AGENT_PREFIX)
+
+
+def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str = "", summary: str = "") -> m.AgentRun | None:
+    if not is_studio_agent(agent_type):
+        return None
     run = m.AgentRun(agent_type=agent_type, session_id=session_id, cwd=cwd, summary=summary[:4000])
     db.add(run)
     db.commit()
@@ -408,7 +419,8 @@ def project_overview(db: Session, slug: str) -> dict[str, Any]:
 
 
 def recent_agent_runs(db: Session, limit: int = 50) -> list[m.AgentRun]:
-    return list(db.scalars(select(m.AgentRun).order_by(m.AgentRun.created_at.desc()).limit(limit)))
+    query = select(m.AgentRun).where(m.AgentRun.agent_type.startswith(STUDIO_AGENT_PREFIX))
+    return list(db.scalars(query.order_by(m.AgentRun.created_at.desc()).limit(limit)))
 
 
 def to_dict(obj) -> dict[str, Any]:

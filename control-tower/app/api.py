@@ -240,8 +240,10 @@ def bug_status(bug_id: int, body: StatusIn, db: DB):
 
 @router.post("/agent-runs", status_code=201)
 def log_agent_run(body: AgentRunIn, db: DB):
-    """Appelé par le hook SubagentStop du plugin, depuis le PC fixe."""
-    return s.to_dict(s.log_agent_run(db, **body.model_dump()))
+    """Appelé par le hook SubagentStop du plugin, depuis le PC fixe.
+    Un sous-agent qui n'est pas du studio est ignoré (réponse null)."""
+    run = s.log_agent_run(db, **body.model_dump())
+    return s.to_dict(run) if run else None
 
 
 @router.post("/work", status_code=204)
