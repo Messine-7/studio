@@ -25,3 +25,8 @@
 - Appliqués à la tour : lien « Aller au contenu », cibles tactiles de 44 px sur les volets repliables, surbrillance de tap iOS retirée, ligne de l'exécutant qui ne se casse plus sur téléphone.
 
 **Déploiement de la tour** : après une modification, `docker compose up -d --build --force-recreate api` ; sans `--force-recreate`, l'ancien processus a continué de tourner une fois.
+
+**Missions de test en local (ajout du 12/12, après-midi)**
+- Sur le PC fixe, Docker n'existe que dans WSL : les missions « code » ont droit à `wsl docker compose build/run/ps/logs` (jamais `down`).
+- Les ports 5433 et 8000 sont déjà pris par le RAG local. Une appli qui veut être testée par une mission fournit un `docker-compose.test.yml` (projet séparé, `ports: !reset []`) ; seule la commande `wsl docker compose -f docker-compose.yml -f docker-compose.test.yml …` est autorisée pour lui. Premier cas : ArchivizAI.
+- Après une modification de `runner/runner.py`, relancer l'exécutant : les autorisations sont lues au démarrage.

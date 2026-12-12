@@ -40,10 +40,16 @@ CODE_ALLOW = [
     "Bash(npm *)", "Bash(npx *)", "Bash(node *)", "Bash(pytest *)", "Bash(uv *)", "Bash(pip *)",
     "Bash(docker compose build *)", "Bash(docker compose run *)", "Bash(docker compose ps *)",
     "Bash(docker compose logs *)", "Bash(git checkout -b *)", "Bash(git switch *)", "Bash(git branch *)",
+    # Sur le PC fixe, Docker tourne dans WSL : mêmes commandes, préfixées par wsl.
+    "Bash(wsl docker compose build *)", "Bash(wsl docker compose run *)", "Bash(wsl docker compose ps *)",
+    "Bash(wsl docker compose logs *)", "Bash(wsl docker compose ps)",
+    # Projet de test isolé (sans ports publiés) d'une appli qui en fournit un.
+    "Bash(wsl docker compose -f docker-compose.yml -f docker-compose.test.yml *)",
 ]
 DENY = [
     "Bash(git push *)", "Bash(git push)", "Bash(ssh *)", "Bash(scp *)", "Bash(rsync *)",
     "Bash(rm -rf *)", "Bash(git reset --hard *)", "Bash(docker compose down *)",
+    "Bash(wsl docker compose down *)",
 ]
 
 
