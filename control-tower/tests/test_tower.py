@@ -26,12 +26,6 @@ def fresh_db():
     yield
 
 
-@pytest.fixture(scope="session")
-def client():
-    with TestClient(app) as c:
-        yield c
-
-
 def tool(name, **kwargs):
     return json.loads(getattr(mcp_server, name)(**kwargs))
 
@@ -120,6 +114,9 @@ def test_journal_des_agents(client):
     r = client.post("/api/agent-runs", json={"agent_type": "louk-studio:analyste-finance", "summary": "fini"})
     assert r.status_code == 201
     assert client.get("/api/agent-runs").json()[0]["agent_type"] == "louk-studio:analyste-finance"
+    # Un sous-agent interne de Claude Code, sans nom, ne pollue pas le journal.
+    client.post("/api/agent-runs", json={"agent_type": "inconnu", "summary": "<analysis>résumé</analysis>"})
+    assert [r["agent_type"] for r in client.get("/api/agent-runs").json()] == ["louk-studio:analyste-finance"]
 
 
 def test_mcp_repond_en_http(client):

@@ -13,6 +13,10 @@ class Settings(BaseSettings):
     admin_token: str = ""
     # Clé API Claude du chat de l'interface. Vide = chat désactivé.
     anthropic_api_key: str = ""
+    # Jeton de l'exécutant du PC fixe (runner/), qui vient chercher les missions. Vide = missions désactivées.
+    runner_token: str = ""
+    # Relancer le directeur automatiquement après chaque décision sur un jalon.
+    auto_resume: bool = True
     # Noms d'hôte acceptés par le serveur MCP (protection contre le DNS rebinding).
     mcp_allowed_hosts: str = "localhost:*,127.0.0.1:*"
 

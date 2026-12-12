@@ -1,21 +1,14 @@
 // Fenêtre de chat avec Claude : sur un projet (slug), ou pour en préparer un nouveau (slug vide).
 import { useEffect, useRef, useState } from "react";
-import Markdown from "react-markdown";
 import { ArrowUp, Eraser, X } from "lucide-react";
-import { Alert } from "./components.jsx";
+import { Alert, Rich } from "./components.jsx";
 import { api, post, streamChat } from "./lib.js";
 
 const PHONE = window.matchMedia("(max-width: 760px)");
 
-// Réponse de Claude : liens dans un nouvel onglet, aucune image (elle chargerait une adresse externe).
+// Réponse de Claude, rendue en Markdown.
 function Answer({ text }) {
-  return (
-    <div className="answer">
-      <Markdown disallowedElements={["img"]} components={{ a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a> }}>
-        {text}
-      </Markdown>
-    </div>
-  );
+  return <Rich text={text} className="answer" />;
 }
 
 function Proposal({ proposal, onCreated }) {

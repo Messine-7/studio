@@ -18,7 +18,8 @@ mcp = MCPServer(
         "Tour de contrôle du studio LOUK. Lis l'état d'un projet avec lire_projet avant d'agir. "
         "Dépose chaque livrable avec deposer_livrable. À un jalon (go_no_go, stack, mise_en_prod, "
         "contenus, budget_pub), appelle demander_validation puis arrête-toi : seul l'humain valide, "
-        "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer."
+        "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer. Ce que l'humain "
+        "doit faire lui-même ou une question à lui poser : demander_a_l_humain, une demande par appel."
     ),
 )
 
@@ -37,6 +38,16 @@ def _run(fn, *args, **kwargs) -> Any:
 
 
 @mcp.tool()
+def demander_a_l_humain(slug: str, type_demande: str, titre: str, detail: str = "", agent: str = "directeur") -> str:
+    """Demande à l'humain une action qu'il doit faire lui-même (type_demande = action : vérifier un
+    serveur, fusionner, pousser, payer…) ou une réponse (type_demande = question). Une demande par appel,
+    titre court à l'impératif ou en question, detail en Markdown. Elle s'affiche en tête du projet dans
+    la tour ; sa réponse arrive dans lire_projet (champ demandes) et une mission te relance quand toutes
+    sont traitées. Pour valider un jalon, utilise demander_validation, pas cet outil."""
+    return json.dumps(_run(s.ask_human, slug, type_demande, titre, detail, agent), ensure_ascii=False)
+
+
+@mcp.tool()
 def lister_projets() -> str:
     """Liste les projets du studio avec leur phase."""
     return json.dumps(_run(s.list_projects), ensure_ascii=False)
@@ -44,7 +55,9 @@ def lister_projets() -> str:
 
 @mcp.tool()
 def lire_projet(slug: str) -> str:
-    """Renvoie tout l'état d'un projet : jalons, features, bugs, livrables, décisions."""
+    """Renvoie tout l'état d'un projet : jalons, features, bugs, livrables, décisions.
+    Le champ observations d'une feature contient les remarques de l'humain : tiens-en compte
+    avant de la planifier ou de la développer."""
     return json.dumps(_run(s.project_overview, slug), ensure_ascii=False)
 
 
@@ -76,7 +89,8 @@ def demander_validation(
     slug: str, type_jalon: str, titre: str, resume: str, livrables: list[str] | None = None, agent: str = "directeur"
 ) -> str:
     """Demande à l'humain de valider un jalon. type_jalon : go_no_go, stack, mise_en_prod, contenus,
-    budget_pub ou autre. resume : ce que l'humain doit savoir pour décider, en quelques lignes.
+    budget_pub ou autre. resume : ce que l'humain doit savoir pour décider, en quelques lignes,
+    en Markdown (gras, listes, petits tableaux de 2 à 4 colonnes) : il est lu sur téléphone.
     livrables : chemins des fichiers à lire. Après l'appel, arrête-toi et attends la décision."""
     return json.dumps(
         _run(s.request_validation, slug, type_jalon, titre, resume, livrables, requested_by=agent), ensure_ascii=False

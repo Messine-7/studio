@@ -1,7 +1,40 @@
 // Briques de l'interface, partagées entre les pages.
 import { useState } from "react";
-import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, X } from "lucide-react";
+import Markdown from "react-markdown";
+import remarkGfm from "remark-gfm";
+import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, Hourglass, MessageSquare, X } from "lucide-react";
 import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post, since } from "./lib.js";
+
+// Texte Markdown écrit par les agents (titres, gras, listes, tableaux).
+// Liens dans un nouvel onglet ; aucune image (elle chargerait une adresse externe) ;
+// les tableaux défilent dans leur cadre sur téléphone au lieu d'élargir la page.
+const MD_COMPONENTS = {
+  a: ({ href, children }) => <a href={href} target="_blank" rel="noreferrer">{children}</a>,
+  table: ({ children }) => <div className="table-wrap" tabIndex={0}><table>{children}</table></div>,
+};
+
+export function Rich({ text, className = "" }) {
+  return (
+    <div className={`md ${className}`.trim()}>
+      <Markdown remarkPlugins={[remarkGfm]} disallowedElements={["img"]} components={MD_COMPONENTS}>{text}</Markdown>
+    </div>
+  );
+}
+
+// Texte d'agent dans une liste : deux lignes, puis « Lire la suite » s'il est long.
+export function MoreText({ text, limit = 160 }) {
+  const [open, setOpen] = useState(false);
+  if (!text) return null;
+  if (text.length <= limit) return <p className="clip">{text}</p>;
+  return (
+    <>
+      {open ? <Rich text={text} className="more-body" /> : <p className="clip">{text}</p>}
+      <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Réduire" : "Lire la suite"}
+      </button>
+    </>
+  );
+}
 
 export function Ago({ iso }) {
   return <time dateTime={iso} title={fullDate(iso)}>{ago(iso)}</time>;
@@ -38,8 +71,38 @@ export function Section({ title, count, empty, action, children }) {
 export function WorkState({ work, idle }) {
   if (work?.state === "actif") return <p className="work on"><span className="dot" aria-hidden="true" />Claude travaille depuis {since(work.started_at)}</p>;
   if (work?.state === "attente") return <p className="work wait"><Clock size={16} aria-hidden="true" />Claude attend ta réponse depuis {since(work.updated_at)}</p>;
+  if (work?.state === "pret") return <p className="work ready"><MessageSquare size={16} aria-hidden="true" />Session ouverte, Claude attend ta demande</p>;
   if (!idle) return null;
   return <p className="work"><span className="dot" aria-hidden="true" />Claude ne travaille pas{work && <> · dernière activité {ago(work.updated_at)}</>}</p>;
+}
+
+// État d'un projet calculé par la tour : mission, session, validation, file, échec ou repos.
+const STATUS_LOOK = {
+  mission: ["on", null],
+  actif: ["on", null],
+  attente: ["wait", Clock],
+  validation: ["wait", Clock],
+  file: ["queued", Hourglass],
+  relance: ["wait", CircleAlert],
+  demande: ["wait", Clock],
+  pret: ["ready", MessageSquare],
+  echec: ["fail", CircleAlert],
+  repos: ["", null],
+};
+
+export function ProjectStatus({ status, detail }) {
+  if (!status) return null;
+  const [look, Icon] = STATUS_LOOK[status.code] || STATUS_LOOK.repos;
+  return (
+    <div className={`work ${look}`} role="status">
+      {Icon ? <Icon size={16} aria-hidden="true" /> : <span className="dot" aria-hidden="true" />}
+      <span>
+        {status.label}
+        {status.since && ["mission", "actif", "attente", "file", "relance"].includes(status.code) && <span className="since"> · depuis {since(status.since)}</span>}
+        {detail && status.detail && <span className="work-detail">{status.detail}</span>}
+      </span>
+    </div>
+  );
 }
 
 // Sessions en cours, y compris hors des projets de la tour.
@@ -111,7 +174,7 @@ export function Milestone({ item, projectName, onDecided }) {
         {projectName && <><a href={`#/projet/${item.project_slug}`}>{projectName}</a> · </>}
         {KIND_LABELS[item.kind] || item.kind} · demandé par {agentName(item.requested_by)}, <Ago iso={item.requested_at} />
       </p>
-      {item.summary && <p className="prose">{item.summary}</p>}
+      {item.summary && <Rich text={item.summary} className="prose" />}
       {item.deliverables?.length > 0 && (
         <ul className="files">
           {item.deliverables.map((d) => <li key={d}><FileText size={16} aria-hidden="true" /><code>{d}</code></li>)}
@@ -157,9 +220,10 @@ export function Projects({ projects }) {
               <strong>{p.name}</strong>
               <span className="strip-desc">{p.description}</span>
             </span>
-            <WorkState work={p.work} />
+            {p.status ? <ProjectStatus status={p.status} /> : <WorkState work={p.work} />}
             <PhaseTrack phase={p.phase} />
             {p.pending_validations > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.pending_validations} à valider</span>}
+            {p.open_requests > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.open_requests} demande{p.open_requests > 1 ? "s" : ""} pour toi</span>}
           </a>
         </li>
       ))}

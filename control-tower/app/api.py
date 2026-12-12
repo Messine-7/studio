@@ -7,7 +7,7 @@ from fastapi.responses import StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
-from . import chat
+from . import chat, missions
 from . import services as s
 from .config import settings
 from .db import get_session
@@ -52,6 +52,15 @@ class StatusIn(BaseModel):
     pr_url: str = ""
 
 
+class CloseRequestIn(BaseModel):
+    status: str  # faite, repondue ou abandonnee
+    answer: str = Field("", max_length=10000)
+
+
+class ObservationsIn(BaseModel):
+    observations: str = Field("", max_length=10000)
+
+
 class AgentRunIn(BaseModel):
     agent_type: str = ""
     session_id: str = ""
@@ -72,8 +81,41 @@ class ChatProjectIn(BaseModel):
 
 class WorkIn(BaseModel):
     session_id: str = Field(min_length=1, max_length=100)
-    event: str  # debut, activite, attente ou fin
+    event: str  # debut, activite, attente, pause ou fin
     folder: str = ""
+
+
+class LocationIn(BaseModel):
+    local_path: str = Field(min_length=3, max_length=300)
+    repo_url: str = ""
+
+
+class MissionIn(BaseModel):
+    kind: str
+    instructions: str = Field(default="", max_length=10000)
+    profile: str = "docs"
+
+
+class RunnerIn(BaseModel):
+    host: str = ""
+    mission_id: int | None = None
+
+
+class ProgressIn(BaseModel):
+    activity: str = ""
+    session_id: str = ""
+
+
+class FinishIn(BaseModel):
+    status: str  # terminee, echec ou annulee
+    result: str = ""
+
+
+def require_runner(x_runner_token: Annotated[str, Header()] = "") -> None:
+    if not settings.runner_token:
+        raise HTTPException(status_code=503, detail="Missions désactivées : définis TOWER_RUNNER_TOKEN dans control-tower/.env")
+    if x_runner_token != settings.runner_token:
+        raise HTTPException(status_code=401, detail="Jeton de l'exécutant manquant ou faux")
 
 
 @router.get("/health")
@@ -91,7 +133,17 @@ def list_projects(db: DB):
     work: dict[int, dict] = {}
     for session in s.recent_work(db):
         work.setdefault(session["project_id"], session)  # la plus importante vient en premier
-    return [{**s.to_dict(p), "pending_validations": counts.get(p.id, 0), "work": work.get(p.id)} for p in projects]
+    runner = missions.runner_state(db)
+    return [
+        {
+            **s.to_dict(p),
+            "pending_validations": counts.get(p.id, 0),
+            "open_requests": missions.open_requests(db, p.id),
+            "work": work.get(p.id),
+            "status": missions.project_status(db, p, work.get(p.id), counts.get(p.id, 0), runner),
+        }
+        for p in projects
+    ]
 
 
 @router.post("/projects", dependencies=[Depends(require_admin)], status_code=201)
@@ -102,6 +154,53 @@ def create_project(body: ProjectIn, db: DB):
 @router.get("/projects/{slug}")
 def project_overview(slug: str, db: DB):
     return handle(s.project_overview, db, slug)
+
+
+@router.post("/projects/{slug}/location", dependencies=[Depends(require_admin)])
+def set_location(slug: str, body: LocationIn, db: DB):
+    return s.to_dict(handle(s.set_location, db, slug, body.local_path.strip(), body.repo_url.strip()))
+
+
+# --- Missions : l'humain les crée, l'exécutant du PC fixe les lance ---
+
+@router.get("/missions")
+def list_missions(db: DB, project: str | None = None, active: bool = False, limit: int = 30):
+    return [missions.to_dict(x) for x in handle(missions.listing, db, project, active, min(limit, 100))]
+
+
+@router.post("/projects/{slug}/missions", dependencies=[Depends(require_admin)], status_code=201)
+def create_mission(slug: str, body: MissionIn, db: DB):
+    return missions.to_dict(handle(missions.create, db, slug, body.kind, body.instructions, body.profile))
+
+
+@router.post("/missions/{mission_id}/cancel", dependencies=[Depends(require_admin)])
+def cancel_mission(mission_id: int, db: DB):
+    return missions.to_dict(handle(missions.cancel, db, mission_id))
+
+
+@router.get("/runner")
+def runner_state(db: DB):
+    return missions.runner_state(db)
+
+
+@router.post("/runner/heartbeat", dependencies=[Depends(require_runner)])
+def runner_heartbeat(body: RunnerIn, db: DB):
+    return missions.heartbeat(db, body.host, body.mission_id)
+
+
+@router.post("/runner/claim", dependencies=[Depends(require_runner)])
+def runner_claim(body: RunnerIn, db: DB):
+    return {"mission": missions.claim(db, body.host)}
+
+
+@router.post("/missions/{mission_id}/progress", dependencies=[Depends(require_runner)])
+def mission_progress(mission_id: int, body: ProgressIn, db: DB):
+    return handle(missions.progress, db, mission_id, body.activity, body.session_id)
+
+
+@router.post("/missions/{mission_id}/finish", dependencies=[Depends(require_runner)])
+def mission_finish(mission_id: int, body: FinishIn, db: DB):
+    return missions.to_dict(handle(missions.finish, db, mission_id, body.status, body.result))
 
 
 @router.get("/milestones")
@@ -119,6 +218,21 @@ def feature_status(feature_id: int, body: StatusIn, db: DB):
     return s.to_dict(handle(s.update_feature_status, db, feature_id, body.status))
 
 
+@router.get("/requests")
+def list_requests(db: DB, status: str | None = None, project: str | None = None):
+    return [s.to_dict(x) for x in handle(s.list_requests, db, slug=project, status=status)]
+
+
+@router.post("/requests/{request_id}/close", dependencies=[Depends(require_admin)])
+def close_request(request_id: int, body: CloseRequestIn, db: DB):
+    return s.to_dict(handle(s.close_request, db, request_id, body.status, body.answer))
+
+
+@router.post("/features/{feature_id}/observations", dependencies=[Depends(require_admin)])
+def feature_observations(feature_id: int, body: ObservationsIn, db: DB):
+    return s.to_dict(handle(s.annotate_feature, db, feature_id, body.observations))
+
+
 @router.post("/bugs/{bug_id}/status", dependencies=[Depends(require_admin)])
 def bug_status(bug_id: int, body: StatusIn, db: DB):
     return s.to_dict(handle(s.update_bug, db, bug_id, body.status, body.pr_url))
@@ -126,8 +240,10 @@ def bug_status(bug_id: int, body: StatusIn, db: DB):
 
 @router.post("/agent-runs", status_code=201)
 def log_agent_run(body: AgentRunIn, db: DB):
-    """Appelé par le hook SubagentStop du plugin, depuis le PC fixe."""
-    return s.to_dict(s.log_agent_run(db, **body.model_dump()))
+    """Appelé par le hook SubagentStop du plugin, depuis le PC fixe.
+    Un sous-agent qui n'est pas du studio est ignoré (réponse null)."""
+    run = s.log_agent_run(db, **body.model_dump())
+    return s.to_dict(run) if run else None
 
 
 @router.post("/work", status_code=204)

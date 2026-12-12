@@ -5,6 +5,7 @@ Seule `decide_milestone`, exposée par l'API et protégée par le jeton admin, l
 """
 
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -30,6 +31,8 @@ def _check(value: str, allowed: list[str], field: str) -> str:
 
 
 def slugify(text: str) -> str:
+    # « Suivi santé animale » → suivi-sante-animale (les accents ne sont plus perdus)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:64] or "projet"
 
@@ -149,6 +152,12 @@ def decide_milestone(db: Session, milestone_id: int, status: str, comment: str =
         )
     )
     db.commit()
+    from .config import settings
+
+    if settings.auto_resume:  # relance le directeur, qui tiendra compte de la décision
+        from . import missions
+
+        missions.after_decision(db, milestone)
     return milestone
 
 
@@ -177,6 +186,82 @@ def update_feature_status(db: Session, feature_id: int, status: str) -> m.Featur
     feature.status = _check(status, m.FEATURE_STATUSES, "status")
     db.commit()
     return feature
+
+
+def annotate_feature(db: Session, feature_id: int, observations: str) -> m.Feature:
+    """Réservé à l'humain (API protégée) : ses observations sur une fonctionnalité proposée."""
+    feature = db.get(m.Feature, feature_id)
+    if feature is None:
+        raise NotFound(f"Feature inconnue : {feature_id}")
+    observations = observations.strip()
+    if observations == feature.observations:
+        return feature
+    feature.observations = observations
+    feature.observations_at = m.now() if observations else None
+    db.add(
+        m.Decision(
+            project_id=feature.project_id,
+            title=f"Observation sur la fonctionnalité « {feature.title} »" if observations else f"Observation retirée : « {feature.title} »",
+            rationale=observations,
+            author="humain",
+        )
+    )
+    db.commit()
+    return feature
+
+
+def ask_human(
+    db: Session, slug: str, kind: str, title: str, detail: str = "", requested_by: str = "directeur"
+) -> m.Demande:
+    """Un agent demande à l'humain une action ou une réponse ; elle s'affiche en tête du projet."""
+    project = get_project(db, slug)
+    if not title.strip():
+        raise Invalid("Une demande a besoin d'un titre.")
+    demande = m.Demande(
+        project_id=project.id,
+        kind=_check(kind, m.REQUEST_KINDS, "type"),
+        title=title.strip()[:300],
+        detail=detail.strip(),
+        requested_by=requested_by or "directeur",
+    )
+    db.add(demande)
+    db.commit()
+    return demande
+
+
+def list_requests(db: Session, slug: str | None = None, status: str | None = None) -> list[m.Demande]:
+    query = select(m.Demande).order_by(m.Demande.created_at)
+    if slug:
+        query = query.where(m.Demande.project_id == get_project(db, slug).id)
+    if status:
+        query = query.where(m.Demande.status == status)
+    return list(db.scalars(query))
+
+
+def close_request(db: Session, request_id: int, status: str, answer: str = "") -> m.Demande:
+    """Réservé à l'humain (API protégée) : action faite, question répondue, ou demande abandonnée."""
+    demande = db.get(m.Demande, request_id)
+    if demande is None:
+        raise NotFound(f"Demande inconnue : {request_id}")
+    if demande.status != "ouverte":
+        raise Invalid(f"Cette demande est déjà {demande.status}.")
+    _check(status, ["faite", "repondue", "abandonnee"], "status")
+    answer = answer.strip()
+    if status == "repondue" and not answer:
+        raise Invalid("Écris ta réponse avant de l'envoyer.")
+    demande.status = status
+    demande.answer = answer
+    demande.closed_at = m.now()
+    label = {"faite": "Fait", "repondue": "Réponse", "abandonnee": "Plus d'actualité"}[status]
+    db.add(m.Decision(project_id=demande.project_id, title=f"{label} : {demande.title}"[:200], rationale=answer, author="humain"))
+    db.commit()
+    from .config import settings
+
+    if settings.auto_resume:  # tout est traité : Claude reprend avec tes réponses
+        from . import missions
+
+        missions.after_requests(db, demande.project)
+    return demande
 
 
 def report_bug(
@@ -222,7 +307,18 @@ def record_decision(db: Session, slug: str, title: str, rationale: str = "", aut
     return decision
 
 
-def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str = "", summary: str = "") -> m.AgentRun:
+STUDIO_AGENT_PREFIX = "louk-studio:"
+
+
+def is_studio_agent(agent_type: str) -> bool:
+    """Seuls les agents du plugin comptent : les sous-agents internes de Claude Code
+    (résumés de conversation, recherches) n'ont pas de nom et encombraient le journal."""
+    return agent_type.startswith(STUDIO_AGENT_PREFIX)
+
+
+def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str = "", summary: str = "") -> m.AgentRun | None:
+    if not is_studio_agent(agent_type):
+        return None
     run = m.AgentRun(agent_type=agent_type, session_id=session_id, cwd=cwd, summary=summary[:4000])
     db.add(run)
     db.commit()
@@ -232,7 +328,7 @@ def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str =
 # --- Sessions Claude Code en cours -------------------------------------------
 
 # Sans nouvelle depuis ce délai, la session est tenue pour arrêtée (PC éteint, fenêtre fermée d'un coup).
-WORK_TIMEOUT = {"actif": timedelta(minutes=20), "attente": timedelta(hours=12)}
+WORK_TIMEOUT = {"actif": timedelta(minutes=20), "attente": timedelta(hours=12), "pret": timedelta(hours=12)}
 # Le signal d'un outil part en arrière-plan : il peut arriver juste après la fin du tour.
 LATE_SIGNAL = timedelta(seconds=10)
 
@@ -256,19 +352,20 @@ def project_of_folder(db: Session, folder: str) -> m.Project | None:
 
 
 def log_work(db: Session, session_id: str, event: str, folder: str = "") -> None:
-    """event : debut (message de l'humain), activite (outil terminé), attente (question à l'humain), fin."""
-    _check(event, ["debut", "activite", "attente", "fin"], "event")
+    """event : debut (message de l'humain), activite (outil terminé), attente (question à l'humain),
+    pause (Claude a fini son tour, la session reste ouverte) ou fin (session fermée)."""
+    _check(event, ["debut", "activite", "attente", "pause", "fin"], "event")
     work = db.scalar(select(m.WorkSession).where(m.WorkSession.session_id == session_id))
     if work is None:
-        if event == "fin":
+        if event in ("fin", "pause"):
             return
         work = m.WorkSession(session_id=session_id, state="fini", updated_at=m.now() - LATE_SIGNAL)
         db.add(work)
-    if event == "activite" and work.state == "fini" and m.now() - _utc(work.updated_at) < LATE_SIGNAL:
+    if event == "activite" and work.state in ("fini", "pret") and m.now() - _utc(work.updated_at) < LATE_SIGNAL:
         return
-    if event == "debut" or (work.state == "fini" and event != "fin"):
+    if event == "debut" or (work.state in ("fini", "pret") and event not in ("fin", "pause")):
         work.started_at = m.now()
-    work.state = {"debut": "actif", "activite": "actif", "attente": "attente", "fin": "fini"}[event]
+    work.state = {"debut": "actif", "activite": "actif", "attente": "attente", "pause": "pret", "fin": "fini"}[event]
     work.updated_at = m.now()
     if folder:
         work.folder = folder[:300]
@@ -296,7 +393,7 @@ def recent_work(db: Session, limit: int = 100) -> list[dict[str, Any]]:
             "started_at": _utc(work.started_at).isoformat(),
             "updated_at": _utc(work.updated_at).isoformat(),
         })
-    return sorted(out, key=lambda x: ["attente", "actif", "fini"].index(x["state"]))
+    return sorted(out, key=lambda x: ["attente", "actif", "pret", "fini"].index(x["state"]))
 
 
 # --- Vues complètes ----------------------------------------------------------
@@ -317,18 +414,22 @@ def project_overview(db: Session, slug: str) -> dict[str, Any]:
         "bugs": [to_dict(x) for x in _rows(db, m.Bug, project.id)],
         "deliverables": [to_dict(x) for x in _rows(db, m.Deliverable, project.id)],
         "decisions": [to_dict(x) for x in _rows(db, m.Decision, project.id)],
+        "demandes": [to_dict(x) for x in _rows(db, m.Demande, project.id, m.Demande.created_at)],
     }
 
 
 def recent_agent_runs(db: Session, limit: int = 50) -> list[m.AgentRun]:
-    return list(db.scalars(select(m.AgentRun).order_by(m.AgentRun.created_at.desc()).limit(limit)))
+    query = select(m.AgentRun).where(m.AgentRun.agent_type.startswith(STUDIO_AGENT_PREFIX))
+    return list(db.scalars(query.order_by(m.AgentRun.created_at.desc()).limit(limit)))
 
 
 def to_dict(obj) -> dict[str, Any]:
     data = {}
     for column in obj.__table__.columns:
         value = getattr(obj, column.name)
+        if isinstance(value, datetime):
+            value = _utc(value)  # SQLite perd le fuseau : sans lui, l'heure affichée serait décalée
         data[column.name] = value.isoformat() if hasattr(value, "isoformat") else value
-    if isinstance(obj, m.Milestone):
+    if isinstance(obj, (m.Milestone, m.Demande)):
         data["project_slug"] = obj.project.slug
     return data

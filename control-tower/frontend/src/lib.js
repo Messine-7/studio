@@ -16,6 +16,14 @@ export const PHASES = [
   ["croissance", "Croissance"],
   ["exploitation", "Exploitation"],
 ];
+export const MISSION_KINDS = [
+  ["reprendre", "Reprendre après ta décision"],
+  ["audit", "Audit stratégique (produit existant)"],
+  ["etude", "Étude stratégique (nouvelle idée)"],
+  ["plan", "Plan produit"],
+  ["libre", "Mission libre"],
+];
+export const MISSION_STATUS = { en_file: "En file", en_cours: "En cours", terminee: "Terminée", echec: "Échec", annulee: "Annulée" };
 export const FEATURE_LABELS = { proposee: "Proposée", acceptee: "Acceptée", refusee: "Refusée", planifiee: "Planifiée", livree: "Livrée" };
 export const BUG_LABELS = { ouvert: "Ouvert", en_cours: "En cours", corrige: "Corrigé", ferme: "Fermé" };
 const AGENT_LABELS = {

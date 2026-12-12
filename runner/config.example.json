@@ -1,0 +1,8 @@
+{
+  "tower_url": "http://localhost:8010",
+  "runner_token": "même valeur que TOWER_RUNNER_TOKEN dans control-tower/.env",
+  "claude_path": "",
+  "second_brain": "G:\\Mon Drive\\second-brain",
+  "poll_seconds": 10,
+  "max_minutes": 120
+}

@@ -1,8 +1,10 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Settings, TowerControl } from "lucide-react";
+import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Server, Settings, TowerControl } from "lucide-react";
 import Chat from "./Chat.jsx";
 import { Alert, Milestone, Projects, Runs, Section, Sessions, Skeleton } from "./components.jsx";
 import ProjectView from "./ProjectView.jsx";
+import { RequestsByProject } from "./Requests.jsx";
+import { MissionRow, RunnerState } from "./Missions.jsx";
 import { api, getToken, saveToken } from "./lib.js";
 
 const PAGES = [
@@ -15,8 +17,8 @@ const PAGES = [
 // La page vit dans l'adresse (#/projet/slug) : le geste « retour » de l'iPhone fonctionne.
 function useRoute() {
   const read = () => {
-    const [page = "", slug = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
-    return { page, slug };
+    const [page = "", slug = "", tab = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
+    return { page, slug, tab };
   };
   const [route, setRoute] = useState(read);
   useEffect(() => {
@@ -59,7 +61,7 @@ function SettingsView() {
 }
 
 export default function App() {
-  const { page, slug } = useRoute();
+  const { page, slug, tab } = useRoute();
   const [data, setData] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState("");
@@ -68,10 +70,18 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api("/projects"), api("/milestones?status=en_attente"), api("/agent-runs?limit=50"), api("/work")])
-      .then(([projects, pending, runs, sessions]) => {
+    Promise.all([
+      api("/projects"),
+      api("/milestones?status=en_attente"),
+      api("/agent-runs?limit=50"),
+      api("/work"),
+      api("/missions?limit=20"),
+      api("/runner"),
+      api("/requests?status=ouverte"),
+    ])
+      .then(([projects, pending, runs, sessions, missions, runner, requests]) => {
         if (!alive) return;
-        setData({ projects, pending, runs, sessions });
+        setData({ projects, pending, runs, sessions, missions, runner, requests });
         setError("");
       })
       .catch((e) => alive && setError(e.message));
@@ -85,18 +95,20 @@ export default function App() {
     setChat((open) => (open && (page !== "projet" || slug !== open) ? null : open));
   }, [page, slug]);
 
-  // Rafraîchit toutes les 10 s, et dès que l'écran de l'iPhone se rallume.
+  // Rafraîchit toutes les 10 s (5 s quand Claude travaille), et dès que l'écran de l'iPhone se rallume.
+  const busy = (data?.projects || []).some((p) => ["mission", "actif", "file"].includes(p.status?.code));
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && refresh();
-    const timer = setInterval(onVisible, 10000);
+    const timer = setInterval(onVisible, busy ? 5000 : 10000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refresh]);
+  }, [refresh, busy]);
 
-  const { projects = [], pending = [], runs = [], sessions = [] } = data || {};
+  const { projects = [], pending = [], runs = [], sessions = [], missions = [], runner = null, requests = [] } = data || {};
+  const waiting = pending.length + requests.length;
   // Le slug d'un jalon vient de l'API ; on l'affiche sous le nom du projet.
   const nameOf = (s) => projects.find((p) => p.slug === s)?.name || s;
   const active = page === "projet" ? "projets" : page;
@@ -107,13 +119,30 @@ export default function App() {
 
   let view;
   if (page === "reglages") view = <SettingsView />;
-  else if (page === "projet") view = <ProjectView key={slug} slug={slug} work={projects.find((p) => p.slug === slug)?.work} refreshKey={refreshKey} onChange={refresh} />;
+  else if (page === "projet") view = (
+    <ProjectView
+      key={slug}
+      slug={slug}
+      tab={tab}
+      work={projects.find((p) => p.slug === slug)?.work}
+      status={projects.find((p) => p.slug === slug)?.status}
+      runner={runner}
+      refreshKey={refreshKey}
+      onChange={refresh}
+    />
+  );
   else if (!data) view = error ? null : <Skeleton />;
   else if (page === "projets") view = <><Head action={newProject}>Projets</Head><Projects projects={projects} /></>;
   else if (page === "activite") view = (
     <>
       <Head>Activité des agents</Head>
-      <Section title="En ce moment" count={sessions.length} empty="Claude ne travaille sur aucun projet."><Sessions sessions={sessions} projects={projects} /></Section>
+      <RunnerState runner={runner} />
+      <Section title="Missions" count={missions.length} empty="Aucune mission lancée pour l'instant.">
+        <ul className="rows missions">
+          {missions.map((m) => <MissionRow key={m.id} mission={m} projectName={nameOf(m.project_slug)} />)}
+        </ul>
+      </Section>
+      <Section title="Sessions Claude Code ouvertes" count={sessions.length} empty="Aucune session Claude Code ouverte."><Sessions sessions={sessions} projects={projects} /></Section>
       <Section title="Missions terminées"><Runs runs={runs} /></Section>
     </>
   );
@@ -121,14 +150,22 @@ export default function App() {
     view = (
       <>
         <Head>À valider</Head>
-        {pending.length ? (
-          pending.map((m) => <Milestone key={m.id} item={m} projectName={nameOf(m.project_slug)} onDecided={refresh} />)
-        ) : (
+        {runner && !runner.online && (
+          <div className="notice" role="status">
+            <Server size={20} aria-hidden="true" />
+            <p>
+              <strong>L'exécutant du PC fixe est arrêté.</strong> Après tes décisions, Claude ne reprend pas le travail tant qu'il n'est pas lancé : double-clic sur <code>runner\start-runner.cmd</code> dans le dossier du studio.
+            </p>
+          </div>
+        )}
+        {pending.map((m) => <Milestone key={m.id} item={m} projectName={nameOf(m.project_slug)} onDecided={refresh} />)}
+        <RequestsByProject items={requests} nameOf={nameOf} onDone={refresh} />
+        {!waiting && (
           <div className="clear">
             <CircleCheck size={28} aria-hidden="true" />
             <div>
-              <p><strong>Aucune décision en attente</strong></p>
-              <p>Les agents te sollicitent ici au prochain jalon.</p>
+              <p><strong>Rien ne t'attend</strong></p>
+              <p>Les agents te sollicitent ici au prochain jalon, ou quand ils ont besoin d'une action ou d'une réponse.</p>
             </div>
           </div>
         )}
@@ -139,19 +176,20 @@ export default function App() {
 
   return (
     <div className="layout">
+      <a className="skip" href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById("contenu")?.focus(); }}>Aller au contenu</a>
       <nav className="rail" aria-label="Navigation principale">
         <a className="brand" href="#/"><TowerControl size={28} strokeWidth={1.75} aria-hidden="true" /><span>LOUK<small>Tour de contrôle</small></span></a>
         {PAGES.map(([key, label, Icon]) => (
           <a key={key} className="nav" href={`#/${key}`} aria-current={active === key ? "page" : undefined}>
             <span className="nav-icon">
               <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
-              {key === "" && pending.length > 0 && <span className="badge" aria-label={`${pending.length} en attente`}>{pending.length}</span>}
+              {key === "" && waiting > 0 && <span className="badge" aria-label={`${waiting} en attente`}>{waiting}</span>}
             </span>
             {label}
           </a>
         ))}
       </nav>
-      <main>
+      <main id="contenu" tabIndex={-1}>
         {error && page !== "projet" && page !== "reglages" && <Alert onRetry={refresh}>{error}</Alert>}
         {view}
       </main>
