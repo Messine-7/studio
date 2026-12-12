@@ -3,6 +3,7 @@ import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Server, 
 import Chat from "./Chat.jsx";
 import { Alert, Milestone, Projects, Runs, Section, Sessions, Skeleton } from "./components.jsx";
 import ProjectView from "./ProjectView.jsx";
+import { RequestsByProject } from "./Requests.jsx";
 import { MissionRow, RunnerState } from "./Missions.jsx";
 import { api, getToken, saveToken } from "./lib.js";
 
@@ -16,8 +17,8 @@ const PAGES = [
 // La page vit dans l'adresse (#/projet/slug) : le geste « retour » de l'iPhone fonctionne.
 function useRoute() {
   const read = () => {
-    const [page = "", slug = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
-    return { page, slug };
+    const [page = "", slug = "", tab = ""] = window.location.hash.replace(/^#\/?/, "").split("/");
+    return { page, slug, tab };
   };
   const [route, setRoute] = useState(read);
   useEffect(() => {
@@ -60,7 +61,7 @@ function SettingsView() {
 }
 
 export default function App() {
-  const { page, slug } = useRoute();
+  const { page, slug, tab } = useRoute();
   const [data, setData] = useState(null);
   const [refreshKey, setRefreshKey] = useState(0);
   const [error, setError] = useState("");
@@ -76,10 +77,11 @@ export default function App() {
       api("/work"),
       api("/missions?limit=20"),
       api("/runner"),
+      api("/requests?status=ouverte"),
     ])
-      .then(([projects, pending, runs, sessions, missions, runner]) => {
+      .then(([projects, pending, runs, sessions, missions, runner, requests]) => {
         if (!alive) return;
-        setData({ projects, pending, runs, sessions, missions, runner });
+        setData({ projects, pending, runs, sessions, missions, runner, requests });
         setError("");
       })
       .catch((e) => alive && setError(e.message));
@@ -105,7 +107,8 @@ export default function App() {
     };
   }, [refresh, busy]);
 
-  const { projects = [], pending = [], runs = [], sessions = [], missions = [], runner = null } = data || {};
+  const { projects = [], pending = [], runs = [], sessions = [], missions = [], runner = null, requests = [] } = data || {};
+  const waiting = pending.length + requests.length;
   // Le slug d'un jalon vient de l'API ; on l'affiche sous le nom du projet.
   const nameOf = (s) => projects.find((p) => p.slug === s)?.name || s;
   const active = page === "projet" ? "projets" : page;
@@ -120,6 +123,7 @@ export default function App() {
     <ProjectView
       key={slug}
       slug={slug}
+      tab={tab}
       work={projects.find((p) => p.slug === slug)?.work}
       status={projects.find((p) => p.slug === slug)?.status}
       runner={runner}
@@ -154,14 +158,14 @@ export default function App() {
             </p>
           </div>
         )}
-        {pending.length ? (
-          pending.map((m) => <Milestone key={m.id} item={m} projectName={nameOf(m.project_slug)} onDecided={refresh} />)
-        ) : (
+        {pending.map((m) => <Milestone key={m.id} item={m} projectName={nameOf(m.project_slug)} onDecided={refresh} />)}
+        <RequestsByProject items={requests} nameOf={nameOf} onDone={refresh} />
+        {!waiting && (
           <div className="clear">
             <CircleCheck size={28} aria-hidden="true" />
             <div>
-              <p><strong>Aucune décision en attente</strong></p>
-              <p>Les agents te sollicitent ici au prochain jalon.</p>
+              <p><strong>Rien ne t'attend</strong></p>
+              <p>Les agents te sollicitent ici au prochain jalon, ou quand ils ont besoin d'une action ou d'une réponse.</p>
             </div>
           </div>
         )}
@@ -179,7 +183,7 @@ export default function App() {
           <a key={key} className="nav" href={`#/${key}`} aria-current={active === key ? "page" : undefined}>
             <span className="nav-icon">
               <Icon size={22} strokeWidth={1.75} aria-hidden="true" />
-              {key === "" && pending.length > 0 && <span className="badge" aria-label={`${pending.length} en attente`}>{pending.length}</span>}
+              {key === "" && waiting > 0 && <span className="badge" aria-label={`${waiting} en attente`}>{waiting}</span>}
             </span>
             {label}
           </a>

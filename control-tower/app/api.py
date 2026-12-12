@@ -52,6 +52,11 @@ class StatusIn(BaseModel):
     pr_url: str = ""
 
 
+class CloseRequestIn(BaseModel):
+    status: str  # faite, repondue ou abandonnee
+    answer: str = Field("", max_length=10000)
+
+
 class ObservationsIn(BaseModel):
     observations: str = Field("", max_length=10000)
 
@@ -133,6 +138,7 @@ def list_projects(db: DB):
         {
             **s.to_dict(p),
             "pending_validations": counts.get(p.id, 0),
+            "open_requests": missions.open_requests(db, p.id),
             "work": work.get(p.id),
             "status": missions.project_status(db, p, work.get(p.id), counts.get(p.id, 0), runner),
         }
@@ -210,6 +216,16 @@ def decide(milestone_id: int, body: DecisionIn, db: DB):
 @router.post("/features/{feature_id}/status", dependencies=[Depends(require_admin)])
 def feature_status(feature_id: int, body: StatusIn, db: DB):
     return s.to_dict(handle(s.update_feature_status, db, feature_id, body.status))
+
+
+@router.get("/requests")
+def list_requests(db: DB, status: str | None = None, project: str | None = None):
+    return [s.to_dict(x) for x in handle(s.list_requests, db, slug=project, status=status)]
+
+
+@router.post("/requests/{request_id}/close", dependencies=[Depends(require_admin)])
+def close_request(request_id: int, body: CloseRequestIn, db: DB):
+    return s.to_dict(handle(s.close_request, db, request_id, body.status, body.answer))
 
 
 @router.post("/features/{feature_id}/observations", dependencies=[Depends(require_admin)])

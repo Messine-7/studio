@@ -18,7 +18,8 @@ mcp = MCPServer(
         "Tour de contrôle du studio LOUK. Lis l'état d'un projet avec lire_projet avant d'agir. "
         "Dépose chaque livrable avec deposer_livrable. À un jalon (go_no_go, stack, mise_en_prod, "
         "contenus, budget_pub), appelle demander_validation puis arrête-toi : seul l'humain valide, "
-        "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer."
+        "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer. Ce que l'humain "
+        "doit faire lui-même ou une question à lui poser : demander_a_l_humain, une demande par appel."
     ),
 )
 
@@ -34,6 +35,16 @@ def _run(fn, *args, **kwargs) -> Any:
         if isinstance(result, dict):
             return result
         return s.to_dict(result)
+
+
+@mcp.tool()
+def demander_a_l_humain(slug: str, type_demande: str, titre: str, detail: str = "", agent: str = "directeur") -> str:
+    """Demande à l'humain une action qu'il doit faire lui-même (type_demande = action : vérifier un
+    serveur, fusionner, pousser, payer…) ou une réponse (type_demande = question). Une demande par appel,
+    titre court à l'impératif ou en question, detail en Markdown. Elle s'affiche en tête du projet dans
+    la tour ; sa réponse arrive dans lire_projet (champ demandes) et une mission te relance quand toutes
+    sont traitées. Pour valider un jalon, utilise demander_validation, pas cet outil."""
+    return json.dumps(_run(s.ask_human, slug, type_demande, titre, detail, agent), ensure_ascii=False)
 
 
 @mcp.tool()

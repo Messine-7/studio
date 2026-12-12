@@ -33,6 +33,7 @@ HEADLESS_RULES = """Tu travailles sans fenêtre, lancé par l'exécutant du stud
 Personne ne peut te répondre pendant la mission :
 - ne pose aucune question à l'humain ; prends l'hypothèse la plus raisonnable, note-la, et liste tes questions dans le résumé du prochain jalon ;
 - à un jalon, appelle demander_validation puis termine : l'humain décidera dans la tour, ce qui relancera une mission ;
+- chaque action que l'humain doit faire lui-même (vérifier un serveur, fusionner, pousser, payer…) et chaque question à laquelle il doit répondre : un appel à demander_a_l_humain par demande, en plus du compte rendu. Quand il les aura toutes traitées, une mission te relancera ;
 - ne pousse rien sur GitHub et ne déploie rien en production ;
 - termine par un compte rendu de 5 lignes au plus : ce qui est fait, ce qui attend, et qui attend quoi."""
 
@@ -86,6 +87,35 @@ def after_decision(db: Session, milestone: m.Milestone) -> m.Mission | None:
         instructions=milestone.decision_comment,
         created_by="auto",
         reason=f"Jalon « {milestone.title} » {verdict}",
+    )
+
+
+def open_requests(db: Session, project_id: int) -> int:
+    query = select(m.Demande).where(m.Demande.project_id == project_id, m.Demande.status == "ouverte")
+    return len(list(db.scalars(query)))
+
+
+def after_requests(db: Session, project: m.Project) -> m.Mission | None:
+    """Dernière demande traitée : le directeur reprend avec les réponses de l'humain."""
+    if open_requests(db, project.id) or not project.local_path.strip() or _active_for(db, project.id):
+        return None
+    last = db.scalar(select(m.Mission).where(m.Mission.project_id == project.id).order_by(m.Mission.created_at.desc()))
+    since = s._utc(last.created_at) if last else None
+    closed = [
+        d for d in db.scalars(select(m.Demande).where(m.Demande.project_id == project.id, m.Demande.status != "ouverte"))
+        if since is None or s._utc(d.closed_at) >= since
+    ]
+    lines = []
+    for d in closed:
+        verdict = {"faite": "fait", "repondue": "réponse", "abandonnee": "plus d'actualité"}[d.status]
+        lines.append(f"- {d.title} ({verdict})" + (f" : {d.answer}" if d.answer else ""))
+    return create(
+        db,
+        project.slug,
+        "reprendre",
+        instructions="L'humain a traité tes demandes :\n" + "\n".join(lines),
+        created_by="auto",
+        reason=f"Tu as traité les demandes de Claude ({len(closed)})",
     )
 
 
@@ -252,6 +282,10 @@ def project_status(db: Session, project: m.Project, work: dict | None, pending: 
         return {"code": "actif", "label": "Claude travaille (session ouverte)", "detail": "", "since": work["started_at"]}
     if pending:
         return {"code": "validation", "label": f"Attend ta validation ({pending})", "detail": "", "since": None}
+    asked = open_requests(db, project.id)
+    if asked:
+        label = "Attend une action ou une réponse de ta part" + (f" ({asked})" if asked > 1 else "")
+        return {"code": "demande", "label": label, "detail": "", "since": None}
     if mission:  # en file
         detail = mission.activity or (mission.reason or "")
         if not runner["online"]:
@@ -273,7 +307,7 @@ def project_status(db: Session, project: m.Project, work: dict | None, pending: 
     )
     if not resumed:
         # Décision prise, mais ni mission ni session Claude Code depuis : personne n'a repris le travail.
-        detail = "Lance « Reprendre après ta décision » ci-dessous pour que Claude en tienne compte."
+        detail = "Lance « Reprendre après ta décision » dans l’onglet Missions pour que Claude en tienne compte."
         if not runner["online"]:
             detail += " L'exécutant du PC fixe doit aussi être lancé."
         return {"code": "relance", "label": "Ta décision attend que Claude la reprenne", "detail": detail, "since": after.isoformat()}

@@ -318,3 +318,76 @@ button.link:active:not(:disabled) { transform: none; opacity: .7; }
 @media (max-width: 760px) {
   .feature-edit .buttons button { flex: 1 1 auto; min-height: 48px; }
 }
+
+/* Onglets d'un projet : même niveau, on glisse de l'un à l'autre */
+.swipe { margin-top: 28px; }
+.tabs {
+  position: sticky; z-index: 1; top: env(safe-area-inset-top, 0px);
+  display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; overscroll-behavior-x: contain;
+  margin-inline: -4px; padding: 0 4px; border-bottom: 1px solid var(--line); background: var(--ground);
+  box-shadow: 0 calc(-1 * env(safe-area-inset-top, 0px)) 0 var(--ground);
+}
+.tabs::-webkit-scrollbar { display: none; }
+.tabs [role="tab"] {
+  flex: none; gap: 6px; min-height: 48px; padding: 0 12px; border: 0; border-radius: 0; background: none;
+  color: var(--muted); font-weight: 600; white-space: nowrap;
+  box-shadow: inset 0 -3px 0 transparent; transition: color 150ms ease, box-shadow 150ms ease;
+}
+.tabs [role="tab"]:active:not(:disabled) { transform: none; }
+.tabs [role="tab"][aria-selected="true"] { color: var(--ink); box-shadow: inset 0 -3px 0 var(--accent); }
+.tabs [role="tab"]:focus-visible { outline-offset: -4px; }
+.tab-count { color: var(--muted); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tab-badge { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 10px; background: var(--badge); color: #2b1c00; font-size: .75rem; font-weight: 700; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+.panes {
+  display: flex; align-items: flex-start; overflow-x: auto; overflow-y: hidden;
+  scroll-snap-type: x mandatory; overscroll-behavior-x: contain; scrollbar-width: none;
+  transition: height 200ms var(--ease-out);
+}
+.panes::-webkit-scrollbar { display: none; }
+.pane { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; padding-top: 20px; }
+/* Le titre d'un onglet est déjà dans la barre : on le garde pour les lecteurs d'écran seulement. */
+.pane > .block { margin-top: 0; }
+.pane > .block > .block-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.pane > .block > .block-head:not(:has(> :nth-child(2))) { display: none; }
+@media (hover: hover) {
+  .tabs [role="tab"]:hover { color: var(--ink); border-color: transparent; }
+}
+@media (max-width: 760px) {
+  .swipe { margin-top: 20px; }
+  .tabs { margin-inline: calc(-1 * max(16px, env(safe-area-inset-left))) calc(-1 * max(16px, env(safe-area-inset-right))); padding-inline: max(12px, env(safe-area-inset-left)) max(12px, env(safe-area-inset-right)); }
+  .pane { padding-top: 16px; }
+}
+
+/* Demandes des agents : en tête du projet, avant les onglets */
+.requests { margin-top: 24px; padding: 20px; border: 1px solid var(--wait-line); border-radius: 12px; background: var(--wait-bg); }
+.requests + .requests, .milestone + .requests { margin-top: 16px; }
+.requests-head h2 { color: var(--ink); }
+.requests-head .meta { margin-top: 2px; }
+.requests > ul { display: grid; gap: 12px; margin-top: 14px; }
+.request { padding: 16px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.request h3 { margin-top: 4px; font-size: 1.0625rem; }
+.request-kind { display: inline-flex; align-items: center; gap: 6px; color: var(--wait); font-size: .875rem; font-weight: 600; }
+.request .meta { margin-top: 2px; }
+.request-detail { margin-top: 10px; max-width: 70ch; }
+.request-form { display: grid; gap: 8px; margin-top: 14px; max-width: 70ch; }
+.request-form label { font-size: .9375rem; font-weight: 600; }
+.request-form label span { font-weight: 400; color: var(--muted); }
+.request-form textarea { margin-top: 0; font-size: 1rem; }
+.request-form .buttons { flex-wrap: wrap; align-items: center; gap: 8px 16px; }
+.request-form .alert { margin: 0; }
+.page-head + .requests { margin-top: 0; }
+.request-groups { display: grid; gap: 10px; margin-top: 14px; }
+.request-group { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); }
+.request-group > summary { display: flex; align-items: center; gap: 4px 12px; flex-wrap: wrap; min-height: 56px; padding: 10px 44px 10px 16px; position: relative; cursor: pointer; list-style: none; }
+.request-group > summary::-webkit-details-marker { display: none; }
+.request-group > summary:focus-visible { outline: 2px solid var(--accent, currentColor); outline-offset: 2px; border-radius: 10px; }
+.request-group .group-name { font-weight: 600; font-size: 1.0625rem; }
+.request-group .chevron { position: absolute; right: 14px; top: 50%; translate: 0 -50%; color: var(--muted); transition: rotate .2s ease; }
+.request-group[open] .chevron { rotate: 180deg; }
+.request-group > ul { display: grid; gap: 12px; padding: 0 12px 4px; }
+.request-group .group-link { padding: 10px 16px 14px; }
+@media (max-width: 760px) {
+  .requests { margin-inline: -4px; padding: 16px 12px; }
+  .request { padding: 14px 12px; }
+  .request-form .buttons .primary { flex: 1; min-height: 48px; }
+}

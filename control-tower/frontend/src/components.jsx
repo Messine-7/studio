@@ -84,6 +84,7 @@ const STATUS_LOOK = {
   validation: ["wait", Clock],
   file: ["queued", Hourglass],
   relance: ["wait", CircleAlert],
+  demande: ["wait", Clock],
   pret: ["ready", MessageSquare],
   echec: ["fail", CircleAlert],
   repos: ["", null],
@@ -222,6 +223,7 @@ export function Projects({ projects }) {
             {p.status ? <ProjectStatus status={p.status} /> : <WorkState work={p.work} />}
             <PhaseTrack phase={p.phase} />
             {p.pending_validations > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.pending_validations} à valider</span>}
+            {p.open_requests > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.open_requests} demande{p.open_requests > 1 ? "s" : ""} pour toi</span>}
           </a>
         </li>
       ))}

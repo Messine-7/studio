@@ -191,3 +191,28 @@ def test_colonnes_ajoutees_a_une_base_existante():
         conn.execute(text("CREATE TABLE features (id INTEGER PRIMARY KEY, project_id INTEGER, title VARCHAR(200), description TEXT, source VARCHAR(100), priority VARCHAR(16), status VARCHAR(16), created_at TIMESTAMP)"))
     init_db()
     assert {"observations", "observations_at"} <= {c["name"] for c in inspect(engine).get_columns("features")}
+
+
+def test_demandes_a_l_humain(client):
+    """Les actions et questions des agents s'affichent en tête du projet ; tout traité, Claude reprend."""
+    projet()
+    a = tool("demander_a_l_humain", slug="archivizai", type_demande="action", titre="Vérifier SECRET_KEY sur le serveur")
+    q = tool("demander_a_l_humain", slug="archivizai", type_demande="question", titre="Faut-il commiter docs/ ?", detail="**Oui** ou non")
+    assert "erreur" in tool("demander_a_l_humain", slug="archivizai", type_demande="ordre", titre="x")
+    assert status(client)["code"] == "demande"
+    assert client.get("/api/projects").json()[0]["open_requests"] == 2
+    assert [d["project_slug"] for d in client.get("/api/requests?status=ouverte").json()] == ["archivizai"] * 2
+    # Réservé à l'humain ; une question demande une réponse écrite.
+    assert client.post(f"/api/requests/{a['id']}/close", json={"status": "faite"}).status_code == 401
+    r = client.post(f"/api/requests/{q['id']}/close", json={"status": "repondue"}, headers=ADMIN)
+    assert r.status_code == 422
+    client.post(f"/api/requests/{a['id']}/close", json={"status": "faite"}, headers=ADMIN)
+    assert client.get("/api/missions?active=true").json() == []  # il en reste une : pas encore de relance
+    client.post(f"/api/requests/{q['id']}/close", json={"status": "repondue", "answer": "Oui, commite docs/"}, headers=ADMIN)
+    assert client.post(f"/api/requests/{q['id']}/close", json={"status": "faite"}, headers=ADMIN).status_code == 422
+    mission = client.get("/api/missions?active=true").json()[0]
+    assert mission["kind"] == "reprendre" and mission["created_by"] == "auto"
+    assert "Oui, commite docs/" in mission["instructions"] and "SECRET_KEY" in mission["instructions"]
+    vue = tool("lire_projet", slug="archivizai")
+    assert {d["status"] for d in vue["demandes"]} == {"faite", "repondue"}
+    assert any(d["title"].startswith("Réponse : Faut-il") for d in vue["decisions"])

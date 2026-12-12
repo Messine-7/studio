@@ -3,6 +3,8 @@ import { useEffect, useState } from "react";
 import { ArrowLeft, Check, MessageSquareText, X } from "lucide-react";
 import { Ago, Alert, Milestone, MoreText, PhaseTrack, ProjectStatus, Rich, Section, Skeleton, WorkState } from "./components.jsx";
 import Missions from "./Missions.jsx";
+import Requests from "./Requests.jsx";
+import SwipeTabs from "./Tabs.jsx";
 import { agentName, api, BUG_LABELS, FEATURE_LABELS, fullDate, post } from "./lib.js";
 
 // Une fonctionnalité proposée par un agent : la lire en entier, la trier, et laisser des observations
@@ -90,8 +92,19 @@ function FeatureRow({ feature: f, onChange }) {
   );
 }
 
-export default function ProjectView({ slug, work, status, runner, refreshKey, onChange }) {
+const TAB_KEYS = ["jalons", "fonctionnalites", "bugs", "missions", "livrables", "decisions"];
+
+// Onglet ouvert par défaut : ce qui attend l'humain d'abord.
+function firstTab(data, status) {
+  if (data.milestones.some((m) => m.status === "en_attente")) return "jalons";
+  if (["relance", "echec"].includes(status?.code)) return "missions";
+  if (data.features.some((f) => f.status === "proposee")) return "fonctionnalites";
+  return "jalons";
+}
+
+export default function ProjectView({ slug, tab: routeTab, work, status, runner, refreshKey, onChange }) {
   const [data, setData] = useState(null);
+  const [tab, setTab] = useState(TAB_KEYS.includes(routeTab) ? routeTab : null);
   const [error, setError] = useState("");
 
   useEffect(() => {
@@ -112,6 +125,113 @@ export default function ProjectView({ slug, work, status, runner, refreshKey, on
   if (!data) return <>{back}{error ? <Alert onRetry={onChange}>{error}</Alert> : <Skeleton />}</>;
   const { project, milestones, features, bugs, deliverables, decisions } = data;
 
+  // L'onglet vit dans l'adresse sans créer d'étape d'historique : « retour » ramène aux projets.
+  function openTab(key) {
+    setTab(key);
+    window.history.replaceState(null, "", `#/projet/${slug}/${key}`);
+  }
+
+  const pending = milestones.filter((m) => m.status === "en_attente").length;
+  const proposed = features.filter((f) => f.status === "proposee").length;
+  const openBugs = bugs.filter((b) => b.status === "ouvert" || b.status === "en_cours").length;
+  const tabs = [
+    {
+      key: "jalons",
+      label: "Jalons",
+      badge: pending,
+      count: milestones.length,
+      content: (
+        <Section title="Jalons" count={milestones.length} empty="Aucun jalon demandé pour l'instant.">
+          {[...milestones].sort((a, b) => (b.status === "en_attente") - (a.status === "en_attente")).map((m) => <Milestone key={m.id} item={m} onDecided={onChange} />)}
+        </Section>
+      ),
+    },
+    {
+      key: "fonctionnalites",
+      label: "Fonctionnalités",
+      badge: proposed,
+      count: features.length,
+      content: (
+        <Section title="Fonctionnalités" count={features.length} empty="Aucune fonctionnalité proposée.">
+          <ul className="rows features">
+            {[...features]
+              .sort((a, b) => (b.status === "proposee") - (a.status === "proposee"))
+              .map((f) => <FeatureRow key={f.id} feature={f} onChange={onChange} />)}
+          </ul>
+        </Section>
+      ),
+    },
+    {
+      key: "bugs",
+      label: "Bugs",
+      count: openBugs,
+      content: (
+        <Section title="Bugs" count={bugs.length} empty="Aucun bug signalé.">
+          <ul className="rows">
+            {[...bugs].sort((a, b) => ["ouvert", "en_cours"].includes(b.status) - ["ouvert", "en_cours"].includes(a.status)).map((b) => (
+              <li key={b.id}>
+                <div>
+                  <strong>{b.title}</strong>
+                  <MoreText text={b.description} />
+                  <p className="meta">Gravité {b.severity}{b.source && ` · ${agentName(b.source)}`}</p>
+                </div>
+                <span className={`tag ${b.status}`}>{BUG_LABELS[b.status] || b.status}</span>
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ),
+    },
+    {
+      key: "missions",
+      label: "Missions",
+      badge: ["relance", "echec"].includes(status?.code) ? 1 : 0,
+      content: <Missions slug={slug} project={project} runner={runner} refreshKey={refreshKey} onChange={onChange} />,
+    },
+    {
+      key: "livrables",
+      label: "Livrables",
+      count: deliverables.length,
+      content: (
+        <Section title="Livrables" count={deliverables.length} empty="Aucun livrable déposé.">
+          <ul className="rows">
+            {deliverables.map((d) => (
+              <li key={d.id}>
+                <div>
+                  <strong>{d.title}</strong>
+                  <MoreText text={d.summary} />
+                  <p className="meta">{agentName(d.agent)}{d.path && <> · <code>{d.path}</code></>}</p>
+                </div>
+                <Ago iso={d.created_at} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ),
+    },
+    {
+      key: "decisions",
+      label: "Décisions",
+      count: decisions.length,
+      content: (
+        <Section title="Décisions" count={decisions.length} empty="Aucune décision enregistrée.">
+          <ul className="rows">
+            {decisions.map((d) => (
+              <li key={d.id}>
+                <div>
+                  <strong>{d.title}</strong>
+                  <MoreText text={d.rationale} />
+                  {d.author && <p className="meta">{agentName(d.author)}</p>}
+                </div>
+                <Ago iso={d.created_at} />
+              </li>
+            ))}
+          </ul>
+        </Section>
+      ),
+    },
+  ];
+
   return (
     <>
       {back}
@@ -123,63 +243,9 @@ export default function ProjectView({ slug, work, status, runner, refreshKey, on
       </header>
       {error && <Alert onRetry={onChange}>{error}</Alert>}
 
-      <Missions slug={slug} project={project} runner={runner} refreshKey={refreshKey} onChange={onChange} />
+      <Requests items={(data.demandes || []).filter((d) => d.status === "ouverte")} onDone={onChange} />
 
-      <Section title="Jalons" count={milestones.length} empty="Aucun jalon demandé pour l'instant.">
-        {[...milestones].sort((a, b) => (b.status === "en_attente") - (a.status === "en_attente")).map((m) => <Milestone key={m.id} item={m} onDecided={onChange} />)}
-      </Section>
-
-      <Section title="Fonctionnalités" count={features.length} empty="Aucune fonctionnalité proposée.">
-        <ul className="rows features">
-          {[...features]
-            .sort((a, b) => (b.status === "proposee") - (a.status === "proposee"))
-            .map((f) => <FeatureRow key={f.id} feature={f} onChange={onChange} />)}
-        </ul>
-      </Section>
-
-      <Section title="Bugs" count={bugs.length} empty="Aucun bug signalé.">
-        <ul className="rows">
-          {bugs.map((b) => (
-            <li key={b.id}>
-              <div>
-                <strong>{b.title}</strong>
-                <p className="meta">Gravité {b.severity}{b.source && ` · ${agentName(b.source)}`}</p>
-              </div>
-              <span className={`tag ${b.status}`}>{BUG_LABELS[b.status] || b.status}</span>
-            </li>
-          ))}
-        </ul>
-      </Section>
-
-      <Section title="Livrables" count={deliverables.length} empty="Aucun livrable déposé.">
-        <ul className="rows">
-          {deliverables.map((d) => (
-            <li key={d.id}>
-              <div>
-                <strong>{d.title}</strong>
-                <MoreText text={d.summary} />
-                <p className="meta">{agentName(d.agent)}{d.path && <> · <code>{d.path}</code></>}</p>
-              </div>
-              <Ago iso={d.created_at} />
-            </li>
-          ))}
-        </ul>
-      </Section>
-
-      <Section title="Décisions" count={decisions.length} empty="Aucune décision enregistrée.">
-        <ul className="rows">
-          {decisions.map((d) => (
-            <li key={d.id}>
-              <div>
-                <strong>{d.title}</strong>
-                <MoreText text={d.rationale} />
-                {d.author && <p className="meta">{agentName(d.author)}</p>}
-              </div>
-              <Ago iso={d.created_at} />
-            </li>
-          ))}
-        </ul>
-      </Section>
+      <SwipeTabs label="Contenu du projet" tabs={tabs} active={tab || firstTab(data, status)} onChange={openTab} />
     </>
   );
 }

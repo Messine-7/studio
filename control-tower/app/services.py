@@ -210,6 +210,60 @@ def annotate_feature(db: Session, feature_id: int, observations: str) -> m.Featu
     return feature
 
 
+def ask_human(
+    db: Session, slug: str, kind: str, title: str, detail: str = "", requested_by: str = "directeur"
+) -> m.Demande:
+    """Un agent demande à l'humain une action ou une réponse ; elle s'affiche en tête du projet."""
+    project = get_project(db, slug)
+    if not title.strip():
+        raise Invalid("Une demande a besoin d'un titre.")
+    demande = m.Demande(
+        project_id=project.id,
+        kind=_check(kind, m.REQUEST_KINDS, "type"),
+        title=title.strip()[:300],
+        detail=detail.strip(),
+        requested_by=requested_by or "directeur",
+    )
+    db.add(demande)
+    db.commit()
+    return demande
+
+
+def list_requests(db: Session, slug: str | None = None, status: str | None = None) -> list[m.Demande]:
+    query = select(m.Demande).order_by(m.Demande.created_at)
+    if slug:
+        query = query.where(m.Demande.project_id == get_project(db, slug).id)
+    if status:
+        query = query.where(m.Demande.status == status)
+    return list(db.scalars(query))
+
+
+def close_request(db: Session, request_id: int, status: str, answer: str = "") -> m.Demande:
+    """Réservé à l'humain (API protégée) : action faite, question répondue, ou demande abandonnée."""
+    demande = db.get(m.Demande, request_id)
+    if demande is None:
+        raise NotFound(f"Demande inconnue : {request_id}")
+    if demande.status != "ouverte":
+        raise Invalid(f"Cette demande est déjà {demande.status}.")
+    _check(status, ["faite", "repondue", "abandonnee"], "status")
+    answer = answer.strip()
+    if status == "repondue" and not answer:
+        raise Invalid("Écris ta réponse avant de l'envoyer.")
+    demande.status = status
+    demande.answer = answer
+    demande.closed_at = m.now()
+    label = {"faite": "Fait", "repondue": "Réponse", "abandonnee": "Plus d'actualité"}[status]
+    db.add(m.Decision(project_id=demande.project_id, title=f"{label} : {demande.title}"[:200], rationale=answer, author="humain"))
+    db.commit()
+    from .config import settings
+
+    if settings.auto_resume:  # tout est traité : Claude reprend avec tes réponses
+        from . import missions
+
+        missions.after_requests(db, demande.project)
+    return demande
+
+
 def report_bug(
     db: Session, slug: str, title: str, description: str = "", severity: str = "moyenne", source: str = ""
 ) -> m.Bug:
@@ -349,6 +403,7 @@ def project_overview(db: Session, slug: str) -> dict[str, Any]:
         "bugs": [to_dict(x) for x in _rows(db, m.Bug, project.id)],
         "deliverables": [to_dict(x) for x in _rows(db, m.Deliverable, project.id)],
         "decisions": [to_dict(x) for x in _rows(db, m.Decision, project.id)],
+        "demandes": [to_dict(x) for x in _rows(db, m.Demande, project.id, m.Demande.created_at)],
     }
 
 
@@ -363,6 +418,6 @@ def to_dict(obj) -> dict[str, Any]:
         if isinstance(value, datetime):
             value = _utc(value)  # SQLite perd le fuseau : sans lui, l'heure affichée serait décalée
         data[column.name] = value.isoformat() if hasattr(value, "isoformat") else value
-    if isinstance(obj, m.Milestone):
+    if isinstance(obj, (m.Milestone, m.Demande)):
         data["project_slug"] = obj.project.slug
     return data

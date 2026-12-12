@@ -15,6 +15,9 @@ MILESTONE_STATUSES = ["en_attente", "valide", "refuse"]
 PRIORITIES = ["basse", "moyenne", "haute"]
 FEATURE_STATUSES = ["proposee", "acceptee", "refusee", "planifiee", "livree"]
 BUG_STATUSES = ["ouvert", "en_cours", "corrige", "ferme"]
+# Demandes des agents à l'humain, hors jalons : une action à faire, ou une question.
+REQUEST_KINDS = ["action", "question"]
+REQUEST_STATUSES = ["ouverte", "faite", "repondue", "abandonnee"]
 # Missions lancées par l'exécutant du PC fixe (claude -p).
 MISSION_STATUSES = ["en_file", "en_cours", "terminee", "echec", "annulee"]
 
@@ -58,6 +61,25 @@ class Milestone(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     project: Mapped[Project] = relationship(back_populates="milestones")
+
+
+class Demande(Base):
+    """Ce qu'un agent attend de l'humain en dehors d'un jalon : une action ou une réponse."""
+
+    __tablename__ = "demandes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(16), default="action")
+    title: Mapped[str] = mapped_column(String(300))
+    detail: Mapped[str] = mapped_column(Text, default="")
+    requested_by: Mapped[str] = mapped_column(String(100), default="directeur")
+    status: Mapped[str] = mapped_column(String(16), default="ouverte", index=True)
+    answer: Mapped[str] = mapped_column(Text, default="")
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship()
 
 
 class Feature(Base):
