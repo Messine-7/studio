@@ -188,6 +188,28 @@ def update_feature_status(db: Session, feature_id: int, status: str) -> m.Featur
     return feature
 
 
+def annotate_feature(db: Session, feature_id: int, observations: str) -> m.Feature:
+    """Réservé à l'humain (API protégée) : ses observations sur une fonctionnalité proposée."""
+    feature = db.get(m.Feature, feature_id)
+    if feature is None:
+        raise NotFound(f"Feature inconnue : {feature_id}")
+    observations = observations.strip()
+    if observations == feature.observations:
+        return feature
+    feature.observations = observations
+    feature.observations_at = m.now() if observations else None
+    db.add(
+        m.Decision(
+            project_id=feature.project_id,
+            title=f"Observation sur la fonctionnalité « {feature.title} »" if observations else f"Observation retirée : « {feature.title} »",
+            rationale=observations,
+            author="humain",
+        )
+    )
+    db.commit()
+    return feature
+
+
 def report_bug(
     db: Session, slug: str, title: str, description: str = "", severity: str = "moyenne", source: str = ""
 ) -> m.Bug:

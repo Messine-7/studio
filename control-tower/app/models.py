@@ -70,6 +70,9 @@ class Feature(Base):
     source: Mapped[str] = mapped_column(String(100), default="")
     priority: Mapped[str] = mapped_column(String(16), default="moyenne")
     status: Mapped[str] = mapped_column(String(16), default="proposee")
+    # Remarques de l'humain sur la proposition, lues par les agents (lire_projet).
+    observations: Mapped[str] = mapped_column(Text, default="")
+    observations_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

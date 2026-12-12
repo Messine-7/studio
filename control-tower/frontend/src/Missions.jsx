@@ -11,7 +11,7 @@ export function RunnerState({ runner }) {
   return (
     <p className="runner off">
       <Server size={16} aria-hidden="true" />
-      Exécutant arrêté{runner.last_seen && <> · vu <Ago iso={runner.last_seen} /></>} : les missions attendront qu'il soit relancé sur le PC fixe.
+      <span>Exécutant arrêté{runner.last_seen && <> (vu <Ago iso={runner.last_seen} />)</>} : les missions attendront qu'il soit relancé sur le PC fixe.</span>
     </p>
   );
 }

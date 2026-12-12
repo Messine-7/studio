@@ -151,3 +151,43 @@ def test_slug_sans_perdre_les_accents():
     from app.services import slugify
 
     assert slugify("Suivi santé animale") == "suivi-sante-animale"
+
+
+def test_decision_sans_reprise_est_signalee(client, monkeypatch):
+    """Cas d'ArchivizAI le 12/12 : jalon validé, aucune mission ni session depuis."""
+    projet()
+    monkeypatch.setattr(settings, "auto_resume", False)
+    jalon = tool("demander_validation", slug="archivizai", type_jalon="mise_en_prod", titre="Lot A", resume="r")
+    client.post(f"/api/milestones/{jalon['id']}/decision", json={"status": "valide"}, headers=ADMIN)
+    st = status(client)
+    assert st["code"] == "relance" and "Reprendre" in st["detail"] and "exécutant" in st["detail"]
+    client.post("/api/projects/archivizai/missions", json={"kind": "reprendre"}, headers=ADMIN)
+    assert status(client)["code"] == "file"
+
+
+def test_observations_de_l_humain_sur_une_feature(client):
+    projet()
+    f = tool("proposer_feature", slug="archivizai", titre="Retouche par masque", description="d")
+    url = f"/api/features/{f['id']}/observations"
+    assert client.post(url, json={"observations": "Seulement après le banc"}).status_code == 401
+    r = client.post(url, json={"observations": "  Seulement après le banc de fidélité  "}, headers=ADMIN).json()
+    assert r["observations"] == "Seulement après le banc de fidélité" and r["observations_at"]
+    vue = tool("lire_projet", slug="archivizai")
+    assert vue["features"][0]["observations"] == "Seulement après le banc de fidélité"
+    assert any("Retouche par masque" in d["title"] and d["author"] == "humain" for d in vue["decisions"])
+    # Même texte : rien de plus au journal ; texte vidé : observation retirée.
+    client.post(url, json={"observations": "Seulement après le banc de fidélité"}, headers=ADMIN)
+    assert len(tool("lire_projet", slug="archivizai")["decisions"]) == 1
+    assert client.post(url, json={"observations": ""}, headers=ADMIN).json()["observations_at"] is None
+
+
+def test_colonnes_ajoutees_a_une_base_existante():
+    from sqlalchemy import inspect, text
+
+    from app.db import init_db
+
+    with engine.begin() as conn:
+        conn.execute(text("DROP TABLE features"))
+        conn.execute(text("CREATE TABLE features (id INTEGER PRIMARY KEY, project_id INTEGER, title VARCHAR(200), description TEXT, source VARCHAR(100), priority VARCHAR(16), status VARCHAR(16), created_at TIMESTAMP)"))
+    init_db()
+    assert {"observations", "observations_at"} <= {c["name"] for c in inspect(engine).get_columns("features")}

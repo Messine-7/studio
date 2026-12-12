@@ -1,15 +1,98 @@
 // Page d'un projet : sa route, ses jalons, puis tout ce que les agents ont déposé.
 import { useEffect, useState } from "react";
-import { ArrowLeft } from "lucide-react";
-import { Ago, Alert, Milestone, PhaseTrack, ProjectStatus, Section, Skeleton, WorkState } from "./components.jsx";
+import { ArrowLeft, Check, MessageSquareText, X } from "lucide-react";
+import { Ago, Alert, Milestone, MoreText, PhaseTrack, ProjectStatus, Rich, Section, Skeleton, WorkState } from "./components.jsx";
 import Missions from "./Missions.jsx";
-import { agentName, api, BUG_LABELS, FEATURE_LABELS, post } from "./lib.js";
+import { agentName, api, BUG_LABELS, FEATURE_LABELS, fullDate, post } from "./lib.js";
+
+// Une fonctionnalité proposée par un agent : la lire en entier, la trier, et laisser des observations
+// que les agents liront (lire_projet). Le tri reste modifiable : « Refuser » n'est pas définitif.
+function FeatureRow({ feature: f, onChange }) {
+  const [open, setOpen] = useState(false);
+  const [draft, setDraft] = useState(f.observations || "");
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const [saved, setSaved] = useState(false);
+  // Observation modifiée ailleurs (autre appareil) : on la reprend, sauf si tu es en train d'écrire.
+  const [base, setBase] = useState(f.observations || "");
+  if ((f.observations || "") !== base) {
+    if (draft.trim() === base) setDraft(f.observations || "");
+    setBase(f.observations || "");
+  }
+  const changed = draft.trim() !== (f.observations || "");
+  const fieldId = `obs-${f.id}`;
+
+  async function act(kind, status) {
+    setError("");
+    setSaved(false);
+    setBusy(kind);
+    try {
+      if (changed) await post(`/features/${f.id}/observations`, { observations: draft });
+      if (status) await post(`/features/${f.id}/status`, { status });
+      setSaved(!status);
+      onChange();
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy("");
+  }
+
+  const decide = (status, label, Icon, cls) => (
+    <button type="button" className={cls} disabled={!!busy} onClick={() => act(status, status)}>
+      <Icon size={18} aria-hidden="true" />{busy === status ? `${label}…` : label}
+    </button>
+  );
+
+  return (
+    <li className="feature">
+      <div className="feature-head">
+        <div>
+          <strong>{f.title}</strong>
+          <p className="meta">Priorité {f.priority}{f.source && ` · ${agentName(f.source)}`}</p>
+        </div>
+        <span className={`tag ${f.status}`}>{FEATURE_LABELS[f.status] || f.status}</span>
+      </div>
+      {open ? f.description && <Rich text={f.description} className="more-body" /> : f.description && <p className="clip">{f.description}</p>}
+      {f.observations && !open && (
+        <p className="note"><MessageSquareText size={16} aria-hidden="true" /><span><span className="note-label">Ton observation : </span>{f.observations}</span></p>
+      )}
+      {open && (
+        <div className="feature-edit">
+          <label htmlFor={fieldId}>
+            Tes observations pour les agents <span>(facultatif)</span>
+          </label>
+          <textarea
+            id={fieldId}
+            name="observations"
+            rows={3}
+            placeholder="Par exemple : seulement après le banc de fidélité…"
+            value={draft}
+            onChange={(e) => { setDraft(e.target.value); setSaved(false); }}
+          />
+          {f.observations_at && <p className="meta">Dernière observation le {fullDate(f.observations_at)}</p>}
+          <div className="buttons">
+            {f.status !== "acceptee" && decide("acceptee", f.status === "proposee" ? "Accepter" : "Accepter finalement", Check, "primary")}
+            {f.status !== "refusee" && decide("refusee", f.status === "proposee" ? "Refuser" : "Refuser finalement", X, "danger")}
+            {f.status !== "proposee" && (
+              <button type="button" disabled={!!busy || !changed} onClick={() => act("note")}>
+                {busy === "note" ? "Enregistrement…" : "Enregistrer l'observation"}
+              </button>
+            )}
+          </div>
+          <p className="meta" role="status">{saved && "Observation enregistrée : les agents la liront."}</p>
+          {error && <Alert>{error}</Alert>}
+        </div>
+      )}
+      <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
+        {open ? "Réduire" : f.status === "proposee" ? "Lire, commenter et trier" : f.observations ? "Lire et modifier ton observation" : "Lire et ajouter une observation"}
+      </button>
+    </li>
+  );
+}
 
 export default function ProjectView({ slug, work, status, runner, refreshKey, onChange }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
-  const [actionError, setActionError] = useState("");
-  const [busy, setBusy] = useState(null);
 
   useEffect(() => {
     let alive = true;
@@ -24,18 +107,6 @@ export default function ProjectView({ slug, work, status, runner, refreshKey, on
       alive = false;
     };
   }, [slug, refreshKey]);
-
-  async function setFeature(id, status) {
-    setActionError("");
-    setBusy(id);
-    try {
-      await post(`/features/${id}/status`, { status });
-      onChange();
-    } catch (e) {
-      setActionError(e.message);
-    }
-    setBusy(null);
-  }
 
   const back = <a className="back" href="#/projets"><ArrowLeft size={18} aria-hidden="true" />Projets</a>;
   if (!data) return <>{back}{error ? <Alert onRetry={onChange}>{error}</Alert> : <Skeleton />}</>;
@@ -59,25 +130,10 @@ export default function ProjectView({ slug, work, status, runner, refreshKey, on
       </Section>
 
       <Section title="Fonctionnalités" count={features.length} empty="Aucune fonctionnalité proposée.">
-        {actionError && <Alert>{actionError}</Alert>}
-        <ul className="rows">
-          {features.map((f) => (
-            <li key={f.id}>
-              <div>
-                <strong>{f.title}</strong>
-                {f.description && <p className="clip">{f.description}</p>}
-                <p className="meta">Priorité {f.priority}{f.source && ` · ${agentName(f.source)}`}</p>
-              </div>
-              {f.status === "proposee" ? (
-                <div className="buttons">
-                  <button className="primary" disabled={busy === f.id} onClick={() => setFeature(f.id, "acceptee")}>Accepter</button>
-                  <button className="danger" disabled={busy === f.id} onClick={() => setFeature(f.id, "refusee")}>Refuser</button>
-                </div>
-              ) : (
-                <span className={`tag ${f.status}`}>{FEATURE_LABELS[f.status] || f.status}</span>
-              )}
-            </li>
-          ))}
+        <ul className="rows features">
+          {[...features]
+            .sort((a, b) => (b.status === "proposee") - (a.status === "proposee"))
+            .map((f) => <FeatureRow key={f.id} feature={f} onChange={onChange} />)}
         </ul>
       </Section>
 
@@ -101,7 +157,7 @@ export default function ProjectView({ slug, work, status, runner, refreshKey, on
             <li key={d.id}>
               <div>
                 <strong>{d.title}</strong>
-                {d.summary && <p className="clip">{d.summary}</p>}
+                <MoreText text={d.summary} />
                 <p className="meta">{agentName(d.agent)}{d.path && <> · <code>{d.path}</code></>}</p>
               </div>
               <Ago iso={d.created_at} />
@@ -116,7 +172,7 @@ export default function ProjectView({ slug, work, status, runner, refreshKey, on
             <li key={d.id}>
               <div>
                 <strong>{d.title}</strong>
-                {d.rationale && <p className="clip">{d.rationale}</p>}
+                <MoreText text={d.rationale} />
                 {d.author && <p className="meta">{agentName(d.author)}</p>}
               </div>
               <Ago iso={d.created_at} />

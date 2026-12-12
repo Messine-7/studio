@@ -5,7 +5,7 @@ sur un jalon) → en_cours (l'exécutant l'a prise et lance `claude -p`) → ter
 La tour ne lance rien elle-même : elle tient la file, l'exécutant vient chercher le travail.
 """
 
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any
 
 from sqlalchemy import select
@@ -260,6 +260,23 @@ def project_status(db: Session, project: m.Project, work: dict | None, pending: 
     if work and work["state"] == "pret":
         return {"code": "pret", "label": "Session ouverte, Claude attend ta demande", "detail": "", "since": work["updated_at"]}
     last = db.scalar(select(m.Mission).where(m.Mission.project_id == project.id).order_by(m.Mission.created_at.desc()))
+    decided = db.scalar(
+        select(m.Milestone)
+        .where(m.Milestone.project_id == project.id, m.Milestone.decided_at.is_not(None))
+        .order_by(m.Milestone.decided_at.desc())
+    )
+    after = s._utc(decided.decided_at) if decided else None
+    resumed = (
+        after is None
+        or (last is not None and s._utc(last.created_at) >= after)
+        or (work is not None and datetime.fromisoformat(work["updated_at"]) >= after)
+    )
+    if not resumed:
+        # Décision prise, mais ni mission ni session Claude Code depuis : personne n'a repris le travail.
+        detail = "Lance « Reprendre après ta décision » ci-dessous pour que Claude en tienne compte."
+        if not runner["online"]:
+            detail += " L'exécutant du PC fixe doit aussi être lancé."
+        return {"code": "relance", "label": "Ta décision attend que Claude la reprenne", "detail": detail, "since": after.isoformat()}
     if last and last.status == "echec":
         return {"code": "echec", "label": "La dernière mission a échoué", "detail": last.result[:300], "since": s._utc(last.finished_at or last.updated_at).isoformat()}
     return {"code": "repos", "label": "Au repos", "detail": "", "since": None}

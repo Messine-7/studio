@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Settings, TowerControl } from "lucide-react";
+import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Server, Settings, TowerControl } from "lucide-react";
 import Chat from "./Chat.jsx";
 import { Alert, Milestone, Projects, Runs, Section, Sessions, Skeleton } from "./components.jsx";
 import ProjectView from "./ProjectView.jsx";
@@ -146,6 +146,14 @@ export default function App() {
     view = (
       <>
         <Head>À valider</Head>
+        {runner && !runner.online && (
+          <div className="notice" role="status">
+            <Server size={20} aria-hidden="true" />
+            <p>
+              <strong>L'exécutant du PC fixe est arrêté.</strong> Après tes décisions, Claude ne reprend pas le travail tant qu'il n'est pas lancé : double-clic sur <code>runner\start-runner.cmd</code> dans le dossier du studio.
+            </p>
+          </div>
+        )}
         {pending.length ? (
           pending.map((m) => <Milestone key={m.id} item={m} projectName={nameOf(m.project_slug)} onDecided={refresh} />)
         ) : (
@@ -164,6 +172,7 @@ export default function App() {
 
   return (
     <div className="layout">
+      <a className="skip" href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById("contenu")?.focus(); }}>Aller au contenu</a>
       <nav className="rail" aria-label="Navigation principale">
         <a className="brand" href="#/"><TowerControl size={28} strokeWidth={1.75} aria-hidden="true" /><span>LOUK<small>Tour de contrôle</small></span></a>
         {PAGES.map(([key, label, Icon]) => (
@@ -176,7 +185,7 @@ export default function App() {
           </a>
         ))}
       </nav>
-      <main>
+      <main id="contenu" tabIndex={-1}>
         {error && page !== "projet" && page !== "reglages" && <Alert onRetry={refresh}>{error}</Alert>}
         {view}
       </main>

@@ -44,7 +44,9 @@ def lister_projets() -> str:
 
 @mcp.tool()
 def lire_projet(slug: str) -> str:
-    """Renvoie tout l'état d'un projet : jalons, features, bugs, livrables, décisions."""
+    """Renvoie tout l'état d'un projet : jalons, features, bugs, livrables, décisions.
+    Le champ observations d'une feature contient les remarques de l'humain : tiens-en compte
+    avant de la planifier ou de la développer."""
     return json.dumps(_run(s.project_overview, slug), ensure_ascii=False)
 
 
@@ -76,7 +78,8 @@ def demander_validation(
     slug: str, type_jalon: str, titre: str, resume: str, livrables: list[str] | None = None, agent: str = "directeur"
 ) -> str:
     """Demande à l'humain de valider un jalon. type_jalon : go_no_go, stack, mise_en_prod, contenus,
-    budget_pub ou autre. resume : ce que l'humain doit savoir pour décider, en quelques lignes.
+    budget_pub ou autre. resume : ce que l'humain doit savoir pour décider, en quelques lignes,
+    en Markdown (gras, listes, petits tableaux de 2 à 4 colonnes) : il est lu sur téléphone.
     livrables : chemins des fichiers à lire. Après l'appel, arrête-toi et attends la décision."""
     return json.dumps(
         _run(s.request_validation, slug, type_jalon, titre, resume, livrables, requested_by=agent), ensure_ascii=False

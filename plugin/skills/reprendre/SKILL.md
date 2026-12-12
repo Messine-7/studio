@@ -7,5 +7,6 @@ description: Relit dans la tour de contrôle les décisions de l'humain sur les 
 2. Pour chaque jalon récemment décidé :
    - **validé** : applique la suite prévue (après `go_no_go` → `/louk-studio:plan-produit` ; après `stack` → usine, V2), `changer_phase` si besoin, en tenant compte du commentaire ;
    - **refusé** : lis le commentaire, corrige les livrables concernés avec les agents compétents, puis redemande la validation avec un nouveau résumé qui dit ce qui a changé.
-3. S'il reste des jalons `en_attente`, ne fais rien qui en dépend : dis à l'humain lesquels l'attendent.
-4. Applique `journal-second-brain` si un jalon a été décidé depuis la dernière fois.
+3. Pour chaque fonctionnalité dont le champ `observations` est rempli (remarques de l'humain, aussi tracées dans les décisions) : tiens-en compte dans le backlog et les prochains livrables ; une fonctionnalité `refusee` ne se repropose pas sans élément nouveau.
+4. S'il reste des jalons `en_attente`, ne fais rien qui en dépend : dis à l'humain lesquels l'attendent.
+5. Applique `journal-second-brain` si un jalon a été décidé depuis la dernière fois.

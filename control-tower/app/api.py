@@ -52,6 +52,10 @@ class StatusIn(BaseModel):
     pr_url: str = ""
 
 
+class ObservationsIn(BaseModel):
+    observations: str = Field("", max_length=10000)
+
+
 class AgentRunIn(BaseModel):
     agent_type: str = ""
     session_id: str = ""
@@ -206,6 +210,11 @@ def decide(milestone_id: int, body: DecisionIn, db: DB):
 @router.post("/features/{feature_id}/status", dependencies=[Depends(require_admin)])
 def feature_status(feature_id: int, body: StatusIn, db: DB):
     return s.to_dict(handle(s.update_feature_status, db, feature_id, body.status))
+
+
+@router.post("/features/{feature_id}/observations", dependencies=[Depends(require_admin)])
+def feature_observations(feature_id: int, body: ObservationsIn, db: DB):
+    return s.to_dict(handle(s.annotate_feature, db, feature_id, body.observations))
 
 
 @router.post("/bugs/{bug_id}/status", dependencies=[Depends(require_admin)])

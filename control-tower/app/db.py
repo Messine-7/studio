@@ -25,11 +25,29 @@ engine = make_engine(settings.database_url)
 SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 
+# Colonnes ajoutées à des tables déjà créées (create_all n'ajoute pas de colonne).
+ADDED_COLUMNS = {
+    "features": {
+        "observations": "TEXT NOT NULL DEFAULT ''",
+        "observations_at": "TIMESTAMP WITH TIME ZONE",
+    },
+}
+
+
 def init_db() -> None:
-    """Crée les tables manquantes. En V2, Alembic prendra le relais pour les migrations."""
+    """Crée les tables et colonnes manquantes. En V2, Alembic prendra le relais pour les migrations."""
+    from sqlalchemy import inspect, text
+
     from . import models  # noqa: F401  (enregistre les tables)
 
     Base.metadata.create_all(engine)
+    inspector = inspect(engine)
+    with engine.begin() as conn:
+        for table, columns in ADDED_COLUMNS.items():
+            existing = {c["name"] for c in inspector.get_columns(table)}
+            for name, ddl in columns.items():
+                if name not in existing:
+                    conn.execute(text(f"ALTER TABLE {table} ADD COLUMN {name} {ddl}"))
 
 
 def get_session() -> Iterator[Session]:
