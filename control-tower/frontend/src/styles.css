@@ -241,3 +241,30 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }
 }
+
+/* État en direct d'un projet et missions de l'exécutant */
+.work > span { min-width: 0; }
+.work .since { font-weight: 400; color: var(--muted); }
+.work-detail { display: block; margin-top: 2px; font-weight: 400; color: var(--muted); overflow-wrap: anywhere; }
+.work.ready { color: var(--ink); font-weight: 600; }
+.work.queued { color: var(--ink); }
+.work.fail { color: var(--danger); font-weight: 600; }
+.runner { display: flex; align-items: center; gap: 8px; color: var(--muted); font-size: .875rem; }
+.runner.off { color: var(--danger); }
+.mission-form { display: grid; gap: 14px; padding: 20px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); box-shadow: var(--shadow); }
+.mission-form label { font-size: .9375rem; font-weight: 600; }
+.mission-form label span { font-weight: 400; color: var(--muted); }
+.mission-form select { width: 100%; min-height: 44px; margin-top: 6px; padding: 0 12px; border: 1px solid var(--field); border-radius: 8px; background: var(--surface); color: inherit; font: inherit; }
+.mission-form .check { display: flex; align-items: flex-start; gap: 10px; font-weight: 400; }
+.mission-form .check input { width: 20px; min-height: 20px; margin-top: 3px; flex: none; }
+.mission-form .buttons { flex-wrap: wrap; align-items: center; }
+.missions { margin-top: 16px; }
+.missions details { margin-top: 6px; }
+.missions summary { cursor: pointer; color: var(--accent); font-size: .875rem; font-weight: 600; }
+.missions pre { margin: 8px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; font-size: .9375rem; color: var(--ink); }
+.tag.en_file { background: var(--soft); }
+.tag.terminee { color: var(--ok); }
+.tag.echec { background: var(--danger-bg); color: var(--danger); }
+.tag.annulee { color: var(--muted); }
+.location { display: grid; gap: 10px; padding: 16px; border: 1px dashed var(--wait-line); border-radius: 12px; background: var(--wait-bg); }
+.location .buttons { flex-wrap: wrap; }

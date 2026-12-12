@@ -9,6 +9,7 @@ Une agence dev + marketing simulée par des agents Claude Code, qui sert de socl
 | `control-tower/` | Tour de contrôle : API FastAPI + PostgreSQL, serveur MCP pour les agents, interface web (PC fixe et iPhone) |
 | `plugin/` | Plugin Claude Code `louk-studio` : 7 agents du département Stratégie, skills du directeur, hooks |
 | `project-template/` | Modèle de dépôt pour chaque nouvelle appli (CLAUDE.md, docs/, CI GitHub Actions) |
+| `runner/` | Exécutant du PC fixe : prend les missions de la tour et les lance avec Claude Code (`claude -p`) |
 | `playbooks/` | Retours d'expérience entre projets |
 | `.claude-plugin/marketplace.json` | Marketplace locale pour installer le plugin |
 
@@ -42,6 +43,14 @@ docker compose up -d --build
 - Chat avec Claude : mets une clé API (https://platform.claude.com, facturée à l'usage) dans `TOWER_ANTHROPIC_API_KEY`, puis relance la commande ci-dessus. Sans clé, seul le chat est désactivé.
 - Depuis l'iPhone : lance une fois `tailscale serve --bg --set-path=/tower http://127.0.0.1:8010` sur le PC, puis ouvre https://<nom-complet-tailscale-du-pc>/tower (la racine reste au RAG local).
 - Ports : 8010 (API, MCP, interface) et 5435 (base, local uniquement), choisis pour ne pas gêner le RAG local (8000, 5433) ni ArchivizAI en dev (8001, 5434).
+
+### 1 bis. Lancer l'exécutant (missions déclenchées depuis la tour)
+
+1. Ajoute `TOWER_RUNNER_TOKEN=<valeur aléatoire>` dans `control-tower/.env`, puis `docker compose up -d`.
+2. Dans `runner/`, copie `config.example.json` en `config.json` et mets la même valeur dans `runner_token`.
+3. `runner\start-runner.cmd --check`, puis `runner\installer-demarrage.cmd` pour qu'il démarre avec Windows.
+
+Après chaque décision sur un jalon, la tour met en file une mission « Reprendre » que l'exécutant lance tout seul. Détails : `runner/README.md`.
 
 ### 2. Installer le plugin dans Claude Code
 

@@ -5,6 +5,7 @@ Seule `decide_milestone`, exposée par l'API et protégée par le jeton admin, l
 """
 
 import re
+import unicodedata
 from datetime import datetime, timedelta, timezone
 from typing import Any
 
@@ -30,6 +31,8 @@ def _check(value: str, allowed: list[str], field: str) -> str:
 
 
 def slugify(text: str) -> str:
+    # « Suivi santé animale » → suivi-sante-animale (les accents ne sont plus perdus)
+    text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:64] or "projet"
 
@@ -149,6 +152,12 @@ def decide_milestone(db: Session, milestone_id: int, status: str, comment: str =
         )
     )
     db.commit()
+    from .config import settings
+
+    if settings.auto_resume:  # relance le directeur, qui tiendra compte de la décision
+        from . import missions
+
+        missions.after_decision(db, milestone)
     return milestone
 
 
@@ -232,7 +241,7 @@ def log_agent_run(db: Session, agent_type: str, session_id: str = "", cwd: str =
 # --- Sessions Claude Code en cours -------------------------------------------
 
 # Sans nouvelle depuis ce délai, la session est tenue pour arrêtée (PC éteint, fenêtre fermée d'un coup).
-WORK_TIMEOUT = {"actif": timedelta(minutes=20), "attente": timedelta(hours=12)}
+WORK_TIMEOUT = {"actif": timedelta(minutes=20), "attente": timedelta(hours=12), "pret": timedelta(hours=12)}
 # Le signal d'un outil part en arrière-plan : il peut arriver juste après la fin du tour.
 LATE_SIGNAL = timedelta(seconds=10)
 
@@ -256,19 +265,20 @@ def project_of_folder(db: Session, folder: str) -> m.Project | None:
 
 
 def log_work(db: Session, session_id: str, event: str, folder: str = "") -> None:
-    """event : debut (message de l'humain), activite (outil terminé), attente (question à l'humain), fin."""
-    _check(event, ["debut", "activite", "attente", "fin"], "event")
+    """event : debut (message de l'humain), activite (outil terminé), attente (question à l'humain),
+    pause (Claude a fini son tour, la session reste ouverte) ou fin (session fermée)."""
+    _check(event, ["debut", "activite", "attente", "pause", "fin"], "event")
     work = db.scalar(select(m.WorkSession).where(m.WorkSession.session_id == session_id))
     if work is None:
-        if event == "fin":
+        if event in ("fin", "pause"):
             return
         work = m.WorkSession(session_id=session_id, state="fini", updated_at=m.now() - LATE_SIGNAL)
         db.add(work)
-    if event == "activite" and work.state == "fini" and m.now() - _utc(work.updated_at) < LATE_SIGNAL:
+    if event == "activite" and work.state in ("fini", "pret") and m.now() - _utc(work.updated_at) < LATE_SIGNAL:
         return
-    if event == "debut" or (work.state == "fini" and event != "fin"):
+    if event == "debut" or (work.state in ("fini", "pret") and event not in ("fin", "pause")):
         work.started_at = m.now()
-    work.state = {"debut": "actif", "activite": "actif", "attente": "attente", "fin": "fini"}[event]
+    work.state = {"debut": "actif", "activite": "actif", "attente": "attente", "pause": "pret", "fin": "fini"}[event]
     work.updated_at = m.now()
     if folder:
         work.folder = folder[:300]
@@ -296,7 +306,7 @@ def recent_work(db: Session, limit: int = 100) -> list[dict[str, Any]]:
             "started_at": _utc(work.started_at).isoformat(),
             "updated_at": _utc(work.updated_at).isoformat(),
         })
-    return sorted(out, key=lambda x: ["attente", "actif", "fini"].index(x["state"]))
+    return sorted(out, key=lambda x: ["attente", "actif", "pret", "fini"].index(x["state"]))
 
 
 # --- Vues complètes ----------------------------------------------------------
@@ -328,6 +338,8 @@ def to_dict(obj) -> dict[str, Any]:
     data = {}
     for column in obj.__table__.columns:
         value = getattr(obj, column.name)
+        if isinstance(value, datetime):
+            value = _utc(value)  # SQLite perd le fuseau : sans lui, l'heure affichée serait décalée
         data[column.name] = value.isoformat() if hasattr(value, "isoformat") else value
     if isinstance(obj, m.Milestone):
         data["project_slug"] = obj.project.slug

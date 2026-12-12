@@ -1,10 +1,11 @@
 // Page d'un projet : sa route, ses jalons, puis tout ce que les agents ont déposé.
 import { useEffect, useState } from "react";
 import { ArrowLeft } from "lucide-react";
-import { Ago, Alert, Milestone, PhaseTrack, Section, Skeleton, WorkState } from "./components.jsx";
+import { Ago, Alert, Milestone, PhaseTrack, ProjectStatus, Section, Skeleton, WorkState } from "./components.jsx";
+import Missions from "./Missions.jsx";
 import { agentName, api, BUG_LABELS, FEATURE_LABELS, post } from "./lib.js";
 
-export default function ProjectView({ slug, work, refreshKey, onChange }) {
+export default function ProjectView({ slug, work, status, runner, refreshKey, onChange }) {
   const [data, setData] = useState(null);
   const [error, setError] = useState("");
   const [actionError, setActionError] = useState("");
@@ -46,10 +47,12 @@ export default function ProjectView({ slug, work, refreshKey, onChange }) {
       <header className="page-head">
         <h1>{project.name}</h1>
         {project.description && <p className="lead">{project.description}</p>}
-        <WorkState work={work} idle />
+        {status ? <ProjectStatus status={status} detail /> : <WorkState work={work} idle />}
         <PhaseTrack phase={project.phase} />
       </header>
       {error && <Alert onRetry={onChange}>{error}</Alert>}
+
+      <Missions slug={slug} project={project} runner={runner} refreshKey={refreshKey} onChange={onChange} />
 
       <Section title="Jalons" count={milestones.length} empty="Aucun jalon demandé pour l'instant.">
         {[...milestones].sort((a, b) => (b.status === "en_attente") - (a.status === "en_attente")).map((m) => <Milestone key={m.id} item={m} onDecided={onChange} />)}

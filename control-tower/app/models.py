@@ -2,7 +2,7 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, DateTime, ForeignKey, Integer, String, Text
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from .db import Base
@@ -15,6 +15,8 @@ MILESTONE_STATUSES = ["en_attente", "valide", "refuse"]
 PRIORITIES = ["basse", "moyenne", "haute"]
 FEATURE_STATUSES = ["proposee", "acceptee", "refusee", "planifiee", "livree"]
 BUG_STATUSES = ["ouvert", "en_cours", "corrige", "ferme"]
+# Missions lancées par l'exécutant du PC fixe (claude -p).
+MISSION_STATUSES = ["en_file", "en_cours", "terminee", "echec", "annulee"]
 
 
 def now() -> datetime:
@@ -149,3 +151,39 @@ class AgentRun(Base):
     cwd: Mapped[str] = mapped_column(String(300), default="")
     summary: Mapped[str] = mapped_column(Text, default="")
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+
+class Mission(Base):
+    """Un travail confié à Claude Code, exécuté sans fenêtre par l'exécutant du PC fixe."""
+
+    __tablename__ = "missions"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    kind: Mapped[str] = mapped_column(String(32))
+    instructions: Mapped[str] = mapped_column(Text, default="")
+    profile: Mapped[str] = mapped_column(String(16), default="docs")  # docs ou code
+    status: Mapped[str] = mapped_column(String(16), default="en_file", index=True)
+    created_by: Mapped[str] = mapped_column(String(16), default="humain")  # humain ou auto
+    reason: Mapped[str] = mapped_column(String(300), default="")
+    activity: Mapped[str] = mapped_column(Text, default="")  # dernière chose faite, en direct
+    result: Mapped[str] = mapped_column(Text, default="")
+    session_id: Mapped[str] = mapped_column(String(100), default="")
+    cancel_requested: Mapped[bool] = mapped_column(Boolean, default=False)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    started_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    updated_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+    finished_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+
+    project: Mapped[Project] = relationship()
+
+
+class RunnerStatus(Base):
+    """Dernier signe de vie de l'exécutant (une seule ligne)."""
+
+    __tablename__ = "runner_status"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    host: Mapped[str] = mapped_column(String(100), default="")
+    mission_id: Mapped[int | None] = mapped_column(Integer, nullable=True)
+    last_seen: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)

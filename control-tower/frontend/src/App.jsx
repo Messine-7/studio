@@ -3,6 +3,7 @@ import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Settings
 import Chat from "./Chat.jsx";
 import { Alert, Milestone, Projects, Runs, Section, Sessions, Skeleton } from "./components.jsx";
 import ProjectView from "./ProjectView.jsx";
+import { MissionRow, RunnerState } from "./Missions.jsx";
 import { api, getToken, saveToken } from "./lib.js";
 
 const PAGES = [
@@ -68,10 +69,17 @@ export default function App() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([api("/projects"), api("/milestones?status=en_attente"), api("/agent-runs?limit=50"), api("/work")])
-      .then(([projects, pending, runs, sessions]) => {
+    Promise.all([
+      api("/projects"),
+      api("/milestones?status=en_attente"),
+      api("/agent-runs?limit=50"),
+      api("/work"),
+      api("/missions?limit=20"),
+      api("/runner"),
+    ])
+      .then(([projects, pending, runs, sessions, missions, runner]) => {
         if (!alive) return;
-        setData({ projects, pending, runs, sessions });
+        setData({ projects, pending, runs, sessions, missions, runner });
         setError("");
       })
       .catch((e) => alive && setError(e.message));
@@ -85,18 +93,19 @@ export default function App() {
     setChat((open) => (open && (page !== "projet" || slug !== open) ? null : open));
   }, [page, slug]);
 
-  // Rafraîchit toutes les 10 s, et dès que l'écran de l'iPhone se rallume.
+  // Rafraîchit toutes les 10 s (5 s quand Claude travaille), et dès que l'écran de l'iPhone se rallume.
+  const busy = (data?.projects || []).some((p) => ["mission", "actif", "file"].includes(p.status?.code));
   useEffect(() => {
     const onVisible = () => document.visibilityState === "visible" && refresh();
-    const timer = setInterval(onVisible, 10000);
+    const timer = setInterval(onVisible, busy ? 5000 : 10000);
     document.addEventListener("visibilitychange", onVisible);
     return () => {
       clearInterval(timer);
       document.removeEventListener("visibilitychange", onVisible);
     };
-  }, [refresh]);
+  }, [refresh, busy]);
 
-  const { projects = [], pending = [], runs = [], sessions = [] } = data || {};
+  const { projects = [], pending = [], runs = [], sessions = [], missions = [], runner = null } = data || {};
   // Le slug d'un jalon vient de l'API ; on l'affiche sous le nom du projet.
   const nameOf = (s) => projects.find((p) => p.slug === s)?.name || s;
   const active = page === "projet" ? "projets" : page;
@@ -107,13 +116,29 @@ export default function App() {
 
   let view;
   if (page === "reglages") view = <SettingsView />;
-  else if (page === "projet") view = <ProjectView key={slug} slug={slug} work={projects.find((p) => p.slug === slug)?.work} refreshKey={refreshKey} onChange={refresh} />;
+  else if (page === "projet") view = (
+    <ProjectView
+      key={slug}
+      slug={slug}
+      work={projects.find((p) => p.slug === slug)?.work}
+      status={projects.find((p) => p.slug === slug)?.status}
+      runner={runner}
+      refreshKey={refreshKey}
+      onChange={refresh}
+    />
+  );
   else if (!data) view = error ? null : <Skeleton />;
   else if (page === "projets") view = <><Head action={newProject}>Projets</Head><Projects projects={projects} /></>;
   else if (page === "activite") view = (
     <>
       <Head>Activité des agents</Head>
-      <Section title="En ce moment" count={sessions.length} empty="Claude ne travaille sur aucun projet."><Sessions sessions={sessions} projects={projects} /></Section>
+      <RunnerState runner={runner} />
+      <Section title="Missions" count={missions.length} empty="Aucune mission lancée pour l'instant.">
+        <ul className="rows missions">
+          {missions.map((m) => <MissionRow key={m.id} mission={m} projectName={nameOf(m.project_slug)} />)}
+        </ul>
+      </Section>
+      <Section title="Sessions Claude Code ouvertes" count={sessions.length} empty="Aucune session Claude Code ouverte."><Sessions sessions={sessions} projects={projects} /></Section>
       <Section title="Missions terminées"><Runs runs={runs} /></Section>
     </>
   );

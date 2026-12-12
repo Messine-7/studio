@@ -26,12 +26,6 @@ def fresh_db():
     yield
 
 
-@pytest.fixture(scope="session")
-def client():
-    with TestClient(app) as c:
-        yield c
-
-
 def tool(name, **kwargs):
     return json.loads(getattr(mcp_server, name)(**kwargs))
 

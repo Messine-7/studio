@@ -1,6 +1,6 @@
 // Briques de l'interface, partagées entre les pages.
 import { useState } from "react";
-import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, X } from "lucide-react";
+import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, Hourglass, MessageSquare, X } from "lucide-react";
 import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post, since } from "./lib.js";
 
 export function Ago({ iso }) {
@@ -38,8 +38,36 @@ export function Section({ title, count, empty, action, children }) {
 export function WorkState({ work, idle }) {
   if (work?.state === "actif") return <p className="work on"><span className="dot" aria-hidden="true" />Claude travaille depuis {since(work.started_at)}</p>;
   if (work?.state === "attente") return <p className="work wait"><Clock size={16} aria-hidden="true" />Claude attend ta réponse depuis {since(work.updated_at)}</p>;
+  if (work?.state === "pret") return <p className="work ready"><MessageSquare size={16} aria-hidden="true" />Session ouverte, Claude attend ta demande</p>;
   if (!idle) return null;
   return <p className="work"><span className="dot" aria-hidden="true" />Claude ne travaille pas{work && <> · dernière activité {ago(work.updated_at)}</>}</p>;
+}
+
+// État d'un projet calculé par la tour : mission, session, validation, file, échec ou repos.
+const STATUS_LOOK = {
+  mission: ["on", null],
+  actif: ["on", null],
+  attente: ["wait", Clock],
+  validation: ["wait", Clock],
+  file: ["queued", Hourglass],
+  pret: ["ready", MessageSquare],
+  echec: ["fail", CircleAlert],
+  repos: ["", null],
+};
+
+export function ProjectStatus({ status, detail }) {
+  if (!status) return null;
+  const [look, Icon] = STATUS_LOOK[status.code] || STATUS_LOOK.repos;
+  return (
+    <div className={`work ${look}`} role="status">
+      {Icon ? <Icon size={16} aria-hidden="true" /> : <span className="dot" aria-hidden="true" />}
+      <span>
+        {status.label}
+        {status.since && ["mission", "actif", "attente", "file"].includes(status.code) && <span className="since"> · depuis {since(status.since)}</span>}
+        {detail && status.detail && <span className="work-detail">{status.detail}</span>}
+      </span>
+    </div>
+  );
 }
 
 // Sessions en cours, y compris hors des projets de la tour.
@@ -157,7 +185,7 @@ export function Projects({ projects }) {
               <strong>{p.name}</strong>
               <span className="strip-desc">{p.description}</span>
             </span>
-            <WorkState work={p.work} />
+            {p.status ? <ProjectStatus status={p.status} /> : <WorkState work={p.work} />}
             <PhaseTrack phase={p.phase} />
             {p.pending_validations > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.pending_validations} à valider</span>}
           </a>
