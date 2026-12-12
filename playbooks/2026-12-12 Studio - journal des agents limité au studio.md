@@ -9,4 +9,4 @@ La section « Dernières missions » de la tour affichait des lignes « Agent no
 ## Changement
 
 - Le hook `log-agent-run.mjs` n'envoie plus que les agents `louk-studio:*` (plugin 0.6.1).
-- La tour refuse aussi les autres agents (`POST /api/agent-runs` renvoie `null`) et ne les affiche plus. Les anciennes lignes restent en base, mais n'apparaissent plus.
+- La tour refuse aussi les autres agents (`POST /api/agent-runs` renvoie `null`) et ne les affiche plus. Les 49 anciennes lignes ont été supprimées de la base le 12/12/2026.
