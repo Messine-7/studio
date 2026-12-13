@@ -27,3 +27,13 @@ Il y avait deux causes :
 ## À retenir
 
 Une permission manque ? On l'ajoute dans `runner/runner.py`, pas dans le projet, puis on redémarre l'exécutant : il lit ses permissions au démarrage.
+
+## Ajout : GitHub en lecture et PR (13/12/2026)
+
+Une mission d'archivizai n'a pas pu vérifier son déploiement : la commande `gh run list` lui a été refusée. Le profil code autorise désormais :
+
+- **Suivi des déploiements :** `gh run list`, `gh run view`, `gh run watch`, `gh workflow list` et `gh workflow view`.
+- **Pull requests :** `gh pr list`, `view`, `checks`, `diff`, `status` et `create`.
+- **Divers :** `gh repo view`, `gh auth status`.
+
+Ni fusion, ni suppression, ni réglage du dépôt. L'exécutant ajoute aussi `C:\Program Files\GitHub CLI` au PATH des missions, au cas où il aurait démarré avant l'installation de `gh`.

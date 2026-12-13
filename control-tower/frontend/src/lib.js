@@ -87,8 +87,8 @@ export const api = async (path, options) => (await request(path, options)).json(
 export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
 
 // Réponse de Claude au fil de l'eau : une ligne JSON par événement.
-export async function streamChat(project, message, onEvent) {
-  const res = await request("/chat", { method: "POST", body: JSON.stringify({ project, message }) });
+export async function streamChat(project, message, images, onEvent) {
+  const res = await request("/chat", { method: "POST", body: JSON.stringify({ project, message, images }) });
   const reader = res.body.getReader();
   const decoder = new TextDecoder();
   let rest = "";

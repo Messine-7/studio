@@ -1,10 +1,46 @@
 // Fenêtre de chat avec Claude : sur un projet (slug), ou pour en préparer un nouveau (slug vide).
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Eraser, X } from "lucide-react";
+import { ArrowUp, Eraser, ImagePlus, X } from "lucide-react";
 import { Alert, Rich } from "./components.jsx";
 import { api, post, streamChat } from "./lib.js";
 
 const PHONE = window.matchMedia("(max-width: 760px)");
+const MAX_IMAGES = 4;
+// Côté le plus long envoyé à Claude : au-delà, l'API réduit l'image de toute façon.
+const MAX_SIDE = 1568;
+
+// Photo de l'iPhone ou capture : réduite et convertie en JPEG avant l'envoi (quelques centaines de Ko).
+async function shrink(file) {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error(`Image illisible : ${file.name || "sans nom"}`);
+  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; // fond blanc pour les PNG transparents
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const url = canvas.toDataURL("image/jpeg", 0.85);
+  return { media_type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
+}
+
+const imageSrc = (image) => `data:${image.media_type};base64,${image.data}`;
+
+// Bulle de l'humain : ses images, puis son texte.
+function Mine({ text, images }) {
+  return (
+    <div className="mine">
+      {images?.length > 0 && (
+        <div className="mine-images">
+          {images.map((image, i) => <img key={i} src={imageSrc(image)} alt={`Image jointe ${i + 1}`} />)}
+        </div>
+      )}
+      {text && <p>{text}</p>}
+    </div>
+  );
+}
 
 // Réponse de Claude, rendue en Markdown.
 function Answer({ text }) {
@@ -49,7 +85,23 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
   const [thread, setThread] = useState(null); // { configured, busy, messages }
   const [live, setLive] = useState(null); // réponse en cours : { question, text }
   const [draft, setDraft] = useState("");
+  const [pics, setPics] = useState([]); // images jointes au message en cours d'écriture
   const [error, setError] = useState("");
+  const picker = useRef(null);
+
+  async function attach(files) {
+    const list = [...files].filter((f) => f.type.startsWith("image/"));
+    if (!list.length) return;
+    const room = MAX_IMAGES - pics.length;
+    if (room <= 0) return setError(`${MAX_IMAGES} images au plus par message.`);
+    setError(list.length > room ? `${MAX_IMAGES} images au plus par message : les suivantes sont ignorées.` : "");
+    try {
+      const added = await Promise.all(list.slice(0, room).map(shrink));
+      if (alive.current) setPics((p) => [...p, ...added].slice(0, MAX_IMAGES));
+    } catch (e) {
+      if (alive.current) setError(e.message);
+    }
+  }
 
   async function load() {
     try {
@@ -108,14 +160,16 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
 
   async function send() {
     const question = draft.trim();
-    if (!question || busy || !thread?.configured) return;
+    const images = pics;
+    if ((!question && !images.length) || busy || !thread?.configured) return;
     follow.current = true;
     setDraft("");
+    setPics([]);
     setError("");
-    setLive({ question, text: "" });
+    setLive({ question, images, text: "" });
     try {
       let finished = false;
-      await streamChat(slug, question, (event) => {
+      await streamChat(slug, question, images, (event) => {
         if (event.type === "error") throw new Error(event.detail);
         if (event.type === "done") finished = true;
         if (event.type === "text" && alive.current) setLive((l) => ({ ...l, text: l.text + event.text }));
@@ -136,6 +190,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
       }
       if (!kept) {
         setDraft((d) => d || question);
+        setPics((p) => (p.length ? p : images));
         setError(e.message);
       }
     }
@@ -195,15 +250,43 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
           </div>
         )}
         {thread?.configured && !messages.length && !live && <p className="quiet">{intro}</p>}
-        {messages.map((m) => (m.role === "user" ? <p key={m.id} className="mine">{m.content}</p> : <Answer key={m.id} text={m.content} />))}
+        {messages.map((m) => (m.role === "user" ? <Mine key={m.id} text={m.content} images={m.images} /> : <Answer key={m.id} text={m.content} />))}
         {!slug && !busy && last?.proposal && <Proposal key={last.id} proposal={last.proposal} onCreated={onCreated} />}
-        {live && <p className="mine">{live.question}</p>}
+        {live && <Mine text={live.question} images={live.images} />}
         {live?.text && <Answer text={live.text} />}
         {busy && !live?.text && <p className="quiet thinking" role="status">Claude réfléchit…</p>}
         {error && <Alert onRetry={thread ? undefined : load}>{error}</Alert>}
       </div>
 
       <form className="chat-form" onSubmit={(e) => { e.preventDefault(); send(); }}>
+        {pics.length > 0 && (
+          <ul className="chat-pics" aria-label="Images jointes">
+            {pics.map((image, i) => (
+              <li key={i}>
+                <img src={imageSrc(image)} alt={`Image jointe ${i + 1}`} />
+                <button type="button" className="icon" onClick={() => setPics((p) => p.filter((_, j) => j !== i))} aria-label={`Retirer l'image ${i + 1}`} title="Retirer"><X size={16} aria-hidden="true" /></button>
+              </li>
+            ))}
+          </ul>
+        )}
+        <input
+          ref={picker}
+          type="file"
+          accept="image/*"
+          multiple
+          hidden
+          onChange={(e) => { attach(e.target.files); e.target.value = ""; }}
+        />
+        <button
+          type="button"
+          className="icon attach"
+          onClick={() => picker.current?.click()}
+          disabled={busy || pics.length >= MAX_IMAGES || !thread?.configured}
+          aria-label="Joindre une image"
+          title="Joindre une image"
+        >
+          <ImagePlus size={20} aria-hidden="true" />
+        </button>
         <textarea
           ref={field}
           rows={1}
@@ -213,6 +296,11 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
           value={draft}
           disabled={!!thread && !thread.configured}
           onChange={(e) => setDraft(e.target.value)}
+          onPaste={(e) => {
+            // Capture d'écran collée (ordinateur) : jointe comme image.
+            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+            if (files.length) { e.preventDefault(); attach(files); }
+          }}
           onKeyDown={(e) => {
             // Sur ordinateur, Entrée envoie ; sur iPhone, elle va à la ligne.
             if (e.key === "Enter" && !e.shiftKey && !e.nativeEvent.isComposing && !PHONE.matches) {
@@ -221,7 +309,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
             }
           }}
         />
-        <button className="primary icon" type="submit" disabled={!draft.trim() || busy || !thread?.configured} aria-label="Envoyer" title="Envoyer"><ArrowUp size={20} aria-hidden="true" /></button>
+        <button className="primary icon" type="submit" disabled={(!draft.trim() && !pics.length) || busy || !thread?.configured} aria-label="Envoyer" title="Envoyer"><ArrowUp size={20} aria-hidden="true" /></button>
       </form>
     </dialog>
   );

@@ -313,3 +313,21 @@ def test_dossier_d_un_projet_cree_sans_chemin(client):
 
 def test_signal_de_travail_invalide_refuse(client):
     assert client.post("/api/work", json={"session_id": "s", "event": "x"}).status_code == 422
+
+
+def test_chat_avec_image(client, claude):
+    tool("creer_projet", nom="ArchivizAI")
+    fake = claude(text="Je vois une maquette.")
+    png = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+    body = {"project": "archivizai", "message": "", "images": [{"media_type": "image/png", "data": png}]}
+    r = client.post("/api/chat", json=body, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    contenu = fake.calls[0]["messages"][0]["content"]
+    assert contenu[0]["type"] == "image" and contenu[0]["source"]["data"] == png
+    assert thread(client, "archivizai")["messages"][0]["images"][0]["media_type"] == "image/png"
+
+    # Format refusé, base64 invalide, message vide : rien n'est enregistré.
+    for images in ([{"media_type": "image/heic", "data": png}], [{"media_type": "image/png", "data": "pas-du-base64"}], []):
+        body = {"project": "archivizai", "message": "", "images": images}
+        assert client.post("/api/chat", json=body, headers=ADMIN).status_code == 422
+    assert len(thread(client, "archivizai")["messages"]) == 2

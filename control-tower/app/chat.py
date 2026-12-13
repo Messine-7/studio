@@ -5,6 +5,8 @@ passe par un bouton de l'interface, et aucun jalon ne se décide ici.
 """
 
 import asyncio
+import base64
+import binascii
 import json
 import logging
 from collections.abc import AsyncIterator
@@ -25,6 +27,12 @@ MODEL = "claude-opus-5-5"
 MAX_TOKENS = 16000
 # Messages renvoyés à Claude à chaque tour ; l'interface, elle, affiche tout le fil.
 HISTORY = 40
+# Images : formats acceptés par l'API, et seules celles des derniers messages sont renvoyées
+# (au-delà, une mention suffit et la conversation coûte moins cher).
+IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
+IMAGE_MAX_BYTES = 5 * 1024 * 1024
+IMAGES_PER_MESSAGE = 4
+IMAGE_RECENT = 10
 
 COMMUN = """Tu es Claude, l'interlocuteur de l'humain dans la tour de contrôle du studio LOUK, \
 une agence dev + marketing simulée par des agents Claude Code.
@@ -134,16 +142,50 @@ def system_prompt(db: Session, slug: str) -> str:
     return f"{COMMUN}\n\n{contexte}\n<donnees_tour>\n{json.dumps(data, ensure_ascii=False)}\n</donnees_tour>"
 
 
-def api_messages(rows: list[m.ChatMessage]) -> list[dict[str, str]]:
+def check_images(images: list[dict] | None) -> list[dict]:
+    """Images jointes : format, taille et base64 valides, sinon un message clair."""
+    images = images or []
+    if len(images) > IMAGES_PER_MESSAGE:
+        raise s.Invalid(f"{IMAGES_PER_MESSAGE} images au plus par message")
+    out = []
+    for image in images:
+        media_type, data = image.get("media_type", ""), image.get("data", "")
+        if media_type not in IMAGE_TYPES:
+            raise s.Invalid("Format d'image non pris en charge : JPEG, PNG, GIF ou WebP")
+        try:
+            size = len(base64.b64decode(data, validate=True))
+        except (binascii.Error, ValueError):
+            raise s.Invalid("Image illisible") from None
+        if size > IMAGE_MAX_BYTES:
+            raise s.Invalid("Image trop lourde : 5 Mo au plus")
+        out.append({"media_type": media_type, "data": data})
+    return out
+
+
+def _user_content(text: str, images: list[dict] | None, recent: bool) -> str | list[dict[str, Any]]:
+    if not images:
+        return text
+    if not recent:
+        note = f"[{len(images)} image(s) jointe(s) plus tôt, plus renvoyée(s)]"
+        return f"{note}\n\n{text}" if text else note
+    blocks: list[dict[str, Any]] = [
+        {"type": "image", "source": {"type": "base64", "media_type": x["media_type"], "data": x["data"]}} for x in images
+    ]
+    return blocks + ([{"type": "text", "text": text}] if text else [])
+
+
+def api_messages(rows: list[m.ChatMessage]) -> list[dict[str, Any]]:
     """Historique au format de l'API. Une proposition affichée est rappelée dans le message humain suivant."""
     rows = rows[-HISTORY:]
     while rows and rows[0].role != "user":
         rows = rows[1:]
     out, rappel = [], ""
-    for row in rows:
+    for index, row in enumerate(rows):
         content = row.content
         if row.role == "user" and rappel:
             content, rappel = f"{rappel}\n\n{content}", ""
+        if row.role == "user":
+            content = _user_content(content, row.images, recent=index >= len(rows) - IMAGE_RECENT)
         if row.proposal:
             rappel = (
                 "<note_tour>La tour a affiché ta proposition ; l'humain n'a pas créé le projet à ce stade : "
@@ -153,18 +195,19 @@ def api_messages(rows: list[m.ChatMessage]) -> list[dict[str, str]]:
     return out
 
 
-def start(db: Session, slug: str, text: str) -> asyncio.Queue:
+def start(db: Session, slug: str, text: str, images: list[dict] | None = None) -> asyncio.Queue:
     """Enregistre la question et lance la réponse dans une tâche à part.
 
     La réponse va ainsi au bout et reste enregistrée même si l'iPhone se met en veille.
     """
     if not settings.anthropic_api_key:
         raise s.Invalid("Le chat n'est pas configuré : ajoute TOWER_ANTHROPIC_API_KEY dans control-tower/.env.")
-    if not text.strip():
-        raise s.Invalid("Écris un message avant d'envoyer")
+    images = check_images(images)
+    if not text.strip() and not images:
+        raise s.Invalid("Écris un message ou joins une image avant d'envoyer")
     project_id = _project_id(db, slug)
     _check_free(project_id)
-    question = m.ChatMessage(project_id=project_id, role="user", content=text.strip())
+    question = m.ChatMessage(project_id=project_id, role="user", content=text.strip(), images=images or None)
     db.add(question)
     db.commit()
     system, history = system_prompt(db, slug), api_messages(_messages(db, project_id))

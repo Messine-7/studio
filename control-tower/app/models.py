@@ -162,6 +162,8 @@ class ChatMessage(Base):
     content: Mapped[str] = mapped_column(Text)
     # Proposition de projet affichée sous la réponse : nom, description, resume.
     proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Images jointes par l'humain : [{"media_type": "image/jpeg", "data": base64}], réduites par l'interface.
+    images: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

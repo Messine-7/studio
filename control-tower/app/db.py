@@ -27,6 +27,7 @@ SessionLocal = sessionmaker(bind=engine, expire_on_commit=False)
 
 # Colonnes ajoutées à des tables déjà créées (create_all n'ajoute pas de colonne).
 ADDED_COLUMNS = {
+    "chat_messages": {"images": "JSON"},
     "features": {
         "observations": "TEXT NOT NULL DEFAULT ''",
         "observations_at": "TIMESTAMP WITH TIME ZONE",

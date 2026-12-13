@@ -58,6 +58,12 @@ CODE_ALLOW = [
     "Bash(git push *)", "Bash(git push)",
     # Docker tourne dans WSL sur le PC fixe (sans sudo) ; « docker » seul, si un jour il est sous Windows.
     "Bash(wsl docker *)", "Bash(wsl -e docker *)", "Bash(docker *)",
+    # GitHub (gh, compte de l'humain) : suivre les déploiements et les PR. Pas de fusion ni de
+    # suppression ; les secrets et réglages du dépôt restent à l'humain.
+    "Bash(gh run list*)", "Bash(gh run view*)", "Bash(gh run watch*)", "Bash(gh workflow list*)",
+    "Bash(gh workflow view*)", "Bash(gh pr list*)", "Bash(gh pr view*)", "Bash(gh pr checks*)",
+    "Bash(gh pr create*)", "Bash(gh pr diff*)", "Bash(gh pr status*)", "Bash(gh repo view*)",
+    "Bash(gh auth status*)",
 ]
 DENY = [
     "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
@@ -222,6 +228,10 @@ def run_mission(tower: Tower, mission: dict, config: dict) -> None:
         f.write(mission["system"])
         system_file = f.name
     env = {**os.environ, "LOUK_MISSION_ID": str(mid), "LOUK_TOWER_URL": config["tower_url"]}
+    # gh installé après l'ouverture de la session Windows : son dossier manque au PATH hérité.
+    gh_dir = r"C:\Program Files\GitHub CLI"
+    if Path(gh_dir, "gh.exe").exists() and gh_dir.lower() not in env.get("PATH", "").lower():
+        env["PATH"] = env.get("PATH", "") + os.pathsep + gh_dir
     proc = subprocess.Popen(
         command(claude, mission, config, system_file),
         cwd=mission["local_path"],

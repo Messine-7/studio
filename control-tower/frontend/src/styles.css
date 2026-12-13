@@ -192,6 +192,16 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
 .chat-log > * { flex: none; }
 .chat-log .alert { margin: 0; }
 .mine { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
+.mine-images { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
+.mine-images img { display: block; max-width: 100%; max-height: 240px; border-radius: 8px; object-fit: contain; }
+.mine-images + p { margin-top: 8px; }
+.chat-form { flex-wrap: wrap; }
+.chat-form textarea { flex: 1; min-width: 0; }
+.chat-pics { flex-basis: 100%; display: flex; gap: 8px; overflow-x: auto; padding: 2px 0 4px; }
+.chat-pics li { position: relative; flex: none; }
+.chat-pics img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
+.chat-pics button { position: absolute; top: -6px; right: -6px; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; background: var(--surface); }
+.chat-form .attach { border-color: transparent; background: none; }
 /* Markdown des agents : réponses du chat, résumés de jalons. */
 .md { overflow-wrap: anywhere; word-break: break-word; line-height: 1.55; }
 /* Une colonne de grille prend par défaut la largeur de son plus long mot : un chemin ou une
@@ -354,7 +364,7 @@ button.link:active:not(:disabled) { transform: none; opacity: .7; }
   transition: height 200ms var(--ease-out);
 }
 .panes::-webkit-scrollbar { display: none; }
-.pane { flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; padding-top: 20px; }
+.pane { position: relative; flex: 0 0 100%; min-width: 0; scroll-snap-align: start; scroll-snap-stop: always; padding-top: 20px; }
 /* Le titre d'un onglet est déjà dans la barre : on le garde pour les lecteurs d'écran seulement. */
 .pane > .block { margin-top: 0; }
 .pane > .block > .block-head h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }

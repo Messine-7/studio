@@ -68,9 +68,15 @@ class AgentRunIn(BaseModel):
     summary: str = ""
 
 
+class ChatImageIn(BaseModel):
+    media_type: str
+    data: str = Field(max_length=7_000_000)  # base64 d'au plus 5 Mo
+
+
 class ChatIn(BaseModel):
     project: str = ""  # vide = fil « nouveau projet »
-    message: str = Field(max_length=20000)
+    message: str = Field(default="", max_length=20000)
+    images: list[ChatImageIn] = Field(default_factory=list, max_length=4)
 
 
 class ChatProjectIn(BaseModel):
@@ -271,7 +277,8 @@ def chat_read(db: DB, project: str = ""):
 
 @router.post("/chat", dependencies=[Depends(require_admin)])
 async def chat_send(body: ChatIn, db: DB):
-    queue = handle(chat.start, db, body.project, body.message)
+    images = [x.model_dump() for x in body.images]
+    queue = handle(chat.start, db, body.project, body.message, images)
     db.close()  # la réponse peut durer : on ne garde pas la connexion ouverte
     return StreamingResponse(chat.events(queue), media_type="application/x-ndjson", headers={"Cache-Control": "no-cache"})
 
