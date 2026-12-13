@@ -200,7 +200,10 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
    blocs de code défilent. */
 :is(.requests > ul, .request-groups, .request-group > ul, .request-form, .decide, .strips, .strip, .proposal, .mission-form, .feature-edit, .files, .skeletons, .location) { grid-template-columns: minmax(0, 1fr); }
 :is(.milestone, .request, .request-group, .proposal, .feature) :is(h2, h3, p, li) { overflow-wrap: anywhere; word-break: break-word; }
-.md pre { max-width: 100%; }
+/* Safari (iPhone) élargit la carte à la largeur du plus long bloc de code ou tableau :
+   width 0 + min-width 100 % les retire du calcul de largeur ; ils défilent dans leur case. */
+.md pre, .md .table-wrap { width: 0; min-width: 100%; max-width: 100%; }
+:is(.milestone, .request, .request-group, .proposal, .feature, .md) { min-width: 0; max-width: 100%; }
 .md > * + * { margin-top: 10px; }
 .md :is(h1, h2, h3, h4) { margin-top: 18px; margin-bottom: 0; font-size: 1.0625rem; font-weight: 650; line-height: 1.3; }
 .md :is(h1, h2) { font-size: 1.1875rem; }

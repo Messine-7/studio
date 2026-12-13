@@ -29,27 +29,47 @@ LOG = HERE / "runner.log"
 # Ce que Claude peut faire sans demander, selon le profil de la mission.
 # Tout le reste est refusé (personne n'est là pour dire oui).
 TOWER_TOOLS = "mcp__plugin_louk-studio_louk-tower__*"
-BASE_ALLOW = [
+# Commandes de lecture, sans effet : utiles à tous les profils.
+READ_ONLY = [
+    "Bash(cd *)", "Bash(ls *)", "Bash(ls)", "Bash(dir *)", "Bash(pwd)", "Bash(cat *)", "Bash(head *)",
+    "Bash(tail *)", "Bash(wc *)", "Bash(grep *)", "Bash(rg *)", "Bash(find *)", "Bash(sort *)",
+    "Bash(echo *)", "Bash(which *)", "Bash(where *)", "Bash(type *)", "Bash(diff *)",
+    "Bash(git status *)", "Bash(git status)", "Bash(git log *)", "Bash(git log)", "Bash(git diff *)",
+    "Bash(git diff)", "Bash(git show *)", "Bash(git branch)", "Bash(git branch --show-current)",
+    "Bash(git rev-parse *)", "Bash(git remote -v)", "Bash(git check-ignore *)", "Bash(git ls-files *)",
+]
+BASE_ALLOW = READ_ONLY + [
     "Read", "Glob", "Grep", "Write", "Edit", "MultiEdit", "NotebookEdit", "TodoWrite",
     "WebSearch", "WebFetch", "Agent", "Task", "Skill", TOWER_TOOLS,
-    "Bash(python *)", "Bash(py *)", "Bash(uv run *)", "Bash(git status *)", "Bash(git status)",
-    "Bash(git log *)", "Bash(git diff *)", "Bash(git diff)", "Bash(git add *)", "Bash(git commit *)",
-    "Bash(ls *)", "Bash(dir *)", "Bash(mkdir *)",
+    "Bash(python *)", "Bash(py *)", "Bash(uv run *)", "Bash(git add *)", "Bash(git commit *)",
+    "Bash(mkdir *)",
 ]
+# Profil code : de quoi faire avancer un projet de bout en bout, les mêmes droits pour tous
+# les projets. Aucun réglage n'est à faire dans le .claude/settings.local.json d'une appli.
 CODE_ALLOW = [
-    "Bash(npm *)", "Bash(npx *)", "Bash(node *)", "Bash(pytest *)", "Bash(uv *)", "Bash(pip *)",
-    "Bash(docker compose build *)", "Bash(docker compose run *)", "Bash(docker compose ps *)",
-    "Bash(docker compose logs *)", "Bash(git checkout -b *)", "Bash(git switch *)", "Bash(git branch *)",
-    # Sur le PC fixe, Docker tourne dans WSL : mêmes commandes, préfixées par wsl.
-    "Bash(wsl docker compose build *)", "Bash(wsl docker compose run *)", "Bash(wsl docker compose ps *)",
-    "Bash(wsl docker compose logs *)", "Bash(wsl docker compose ps)",
-    # Projet de test isolé (sans ports publiés) d'une appli qui en fournit un.
-    "Bash(wsl docker compose -f docker-compose.yml -f docker-compose.test.yml *)",
+    "Bash(npm *)", "Bash(npx *)", "Bash(node *)", "Bash(pnpm *)", "Bash(yarn *)",
+    "Bash(pytest *)", "Bash(uv *)", "Bash(pip *)",
+    "Bash(curl -s http://localhost*)", "Bash(curl -s http://127.0.0.1*)",
+    "Bash(curl http://localhost*)", "Bash(curl http://127.0.0.1*)",
+    "Bash(git checkout *)", "Bash(git switch *)", "Bash(git branch *)", "Bash(git merge *)",
+    "Bash(git fetch *)", "Bash(git fetch)", "Bash(git pull *)", "Bash(git pull)", "Bash(git stash *)",
+    "Bash(git stash)", "Bash(git tag *)", "Bash(git mv *)", "Bash(git rm *)", "Bash(git restore *)",
+    # Push autorisé ; les consignes limitent main aux demandes de l'humain, et le push forcé est refusé.
+    "Bash(git push *)", "Bash(git push)",
+    # Docker tourne dans WSL sur le PC fixe (sans sudo) ; « docker » seul, si un jour il est sous Windows.
+    "Bash(wsl docker *)", "Bash(wsl -e docker *)", "Bash(docker *)",
 ]
 DENY = [
-    "Bash(git push *)", "Bash(git push)", "Bash(ssh *)", "Bash(scp *)", "Bash(rsync *)",
-    "Bash(rm -rf *)", "Bash(git reset --hard *)", "Bash(docker compose down *)",
-    "Bash(wsl docker compose down *)",
+    "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
+    "Bash(git push * +*)", "Bash(git push --delete *)", "Bash(git push * --delete *)",
+    "Bash(git reset --hard *)", "Bash(git clean *)", "Bash(git rebase *)",
+    "Bash(ssh *)", "Bash(scp *)", "Bash(rsync *)", "Bash(rm -rf *)", "Bash(rm -r *)",
+    # Les données des bases Docker : jamais effacées sans l'humain.
+    "Bash(wsl docker compose down -v*)", "Bash(wsl docker compose * down -v*)", "Bash(docker compose down -v*)",
+    "Bash(wsl docker volume rm *)", "Bash(docker volume rm *)", "Bash(wsl docker system prune*)",
+    "Bash(docker system prune*)", "Bash(wsl docker volume prune*)", "Bash(docker volume prune*)",
+    # Secrets.
+    "Read(./.env)", "Read(./**/.env)", "Bash(cat .env*)", "Bash(cat */.env*)",
 ]
 
 
@@ -267,8 +287,15 @@ def run_mission(tower: Tower, mission: dict, config: dict) -> None:
         status, text = "echec", f"Claude Code s'est arrêté en erreur : {detail}"
     denials = result.get("permission_denials") or []
     if denials:
-        names = sorted({d.get("tool_name", "?") for d in denials})
-        text += f"\n\nActions refusées faute d'autorisation : {', '.join(names)}."
+        # Les commandes exactes, pour voir depuis la tour ce que le studio devrait autoriser.
+        seen = []
+        for d in denials:
+            tool_input = d.get("tool_input") or {}
+            what = str(tool_input.get("command") or tool_input.get("file_path") or "")
+            item = f"{d.get('tool_name', '?')} : {what[:160]}" if what else d.get("tool_name", "?")
+            if item not in seen:
+                seen.append(item)
+        text += "\n\nActions refusées faute d'autorisation :\n" + "\n".join(f"- `{x}`" for x in seen[:10])
     if minutes:
         text += f"\n\nDurée : {minutes} min."
     tower.safe_post(f"/missions/{mid}/finish", {"status": status, "result": text})

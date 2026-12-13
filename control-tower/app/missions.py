@@ -23,6 +23,10 @@ KINDS: dict[str, tuple[str, str]] = {
     "libre": ("Mission libre", ""),
 }
 PROFILES = ["docs", "code"]
+# Profil par défaut : reprendre et une mission libre font avancer le projet (code, tests, Docker,
+# push de la branche) ; les études n'écrivent que des documents. Sans ça, chaque reprise
+# automatique après une décision était bloquée sur npm, Docker ou git.
+DEFAULT_PROFILE = {"reprendre": "code", "libre": "code", "audit": "docs", "etude": "docs", "plan": "docs"}
 ACTIVE = ["en_file", "en_cours"]
 # L'exécutant envoie un signe de vie toutes les 10 s : au-delà de 45 s, il est tenu pour arrêté.
 RUNNER_ONLINE = timedelta(seconds=45)
@@ -34,7 +38,9 @@ Personne ne peut te répondre pendant la mission :
 - ne pose aucune question à l'humain ; prends l'hypothèse la plus raisonnable, note-la, et liste tes questions dans le résumé du prochain jalon ;
 - à un jalon, appelle demander_validation puis termine : l'humain décidera dans la tour, ce qui relancera une mission ;
 - chaque action que l'humain doit faire lui-même (vérifier un serveur, fusionner, pousser, payer…) et chaque question à laquelle il doit répondre : un appel à demander_a_l_humain par demande, en plus du compte rendu. Quand il les aura toutes traitées, une mission te relancera ;
-- ne pousse rien sur GitHub et ne déploie rien en production ;
+- tes permissions viennent de l'exécutant du studio, les mêmes pour tous les projets : ne demande jamais à l'humain de modifier .claude/settings.local.json. Si une commande t'est refusée, cherche une variante autorisée ; sinon, une demande à l'humain qui cite la commande exacte, pour que le studio l'autorise ;
+- Docker tourne dans WSL et marche sans sudo : wsl docker compose … ;
+- pousse ta branche de travail quand c'est utile. Pousser sur main ou déployer en production, seulement si l'humain l'a demandé dans la tour (jalon mise_en_prod validé ou réponse à une demande) ; jamais de push forcé ;
 - termine par un compte rendu de 5 lignes au plus : ce qui est fait, ce qui attend, et qui attend quoi."""
 
 
@@ -48,12 +54,13 @@ def create(
     slug: str,
     kind: str,
     instructions: str = "",
-    profile: str = "docs",
+    profile: str = "",
     created_by: str = "humain",
     reason: str = "",
 ) -> m.Mission:
     project = s.get_project(db, slug)
     s._check(kind, list(KINDS), "kind")
+    profile = profile or DEFAULT_PROFILE[kind]
     s._check(profile, PROFILES, "profile")
     if not project.local_path.strip():
         raise s.Invalid("Indique d'abord le dossier du projet sur le PC fixe : l'exécutant doit savoir où lancer Claude.")

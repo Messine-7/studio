@@ -46,4 +46,9 @@ if dist.exists():
 
     @app.get("/{path:path}", include_in_schema=False)
     def spa(path: str):
-        return FileResponse(safe_file(dist, path) or dist / "index.html")
+        found = safe_file(dist, path)
+        if found:
+            return FileResponse(found)
+        # index.html jamais gardé en cache : sinon Safari (iPhone) garde l'ancienne interface après
+        # un déploiement. Les fichiers de /assets changent de nom à chaque build, eux.
+        return FileResponse(dist / "index.html", headers={"Cache-Control": "no-cache"})

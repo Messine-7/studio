@@ -216,3 +216,13 @@ def test_demandes_a_l_humain(client):
     vue = tool("lire_projet", slug="archivizai")
     assert {d["status"] for d in vue["demandes"]} == {"faite", "repondue"}
     assert any(d["title"].startswith("Réponse : Faut-il") for d in vue["decisions"])
+
+
+def test_profil_par_defaut_selon_le_type(client):
+    """Reprendre et libre font avancer le projet (profil code) ; les études restent en docs."""
+    projet()
+    m = client.post("/api/projects/archivizai/missions", json={"kind": "reprendre"}, headers=ADMIN).json()
+    assert m["profile"] == "code"
+    client.post(f"/api/missions/{m['id']}/cancel", headers=ADMIN)
+    m = client.post("/api/projects/archivizai/missions", json={"kind": "audit"}, headers=ADMIN).json()
+    assert m["profile"] == "docs"

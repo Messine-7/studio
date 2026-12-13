@@ -93,7 +93,7 @@ class LocationIn(BaseModel):
 class MissionIn(BaseModel):
     kind: str
     instructions: str = Field(default="", max_length=10000)
-    profile: str = "docs"
+    profile: str = ""  # vide : le profil par défaut du type de mission
 
 
 class RunnerIn(BaseModel):

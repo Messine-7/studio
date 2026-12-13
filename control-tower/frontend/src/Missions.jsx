@@ -85,7 +85,7 @@ export default function Missions({ slug, project, runner, refreshKey, onChange }
   const [missions, setMissions] = useState([]);
   const [kind, setKind] = useState("reprendre");
   const [instructions, setInstructions] = useState("");
-  const [code, setCode] = useState(false);
+  const [code, setCode] = useState(true);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
 
@@ -106,7 +106,7 @@ export default function Missions({ slug, project, runner, refreshKey, onChange }
     setError("");
     setBusy(true);
     try {
-      await post(`/projects/${slug}/missions`, { kind, instructions, profile: kind === "libre" && code ? "code" : "docs" });
+      await post(`/projects/${slug}/missions`, { kind, instructions, ...(kind === "libre" && !code ? { profile: "docs" } : {}) });
       setInstructions("");
       onChange();
     } catch (err) {
@@ -147,7 +147,7 @@ export default function Missions({ slug, project, runner, refreshKey, onChange }
             {kind === "libre" && (
               <label className="check">
                 <input type="checkbox" checked={code} onChange={(e) => setCode(e.target.checked)} />
-                <span>Peut modifier le code et lancer les tests (jamais de push ni de déploiement)</span>
+                <span>Peut modifier le code, lancer les tests et Docker, et pousser sa branche (main seulement si tu l'as demandé)</span>
               </label>
             )}
             <div className="buttons">
