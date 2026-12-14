@@ -41,6 +41,11 @@ class ProjectIn(BaseModel):
     local_path: str = ""
     phase: str = "idee"
     ports: str = ""
+    track: str = "entreprise"
+
+
+class TrackIn(BaseModel):
+    track: str  # « entreprise » ou « perso »
 
 
 class PieceJointeIn(BaseModel):
@@ -178,6 +183,11 @@ def project_overview(slug: str, db: DB):
 @router.post("/projects/{slug}/location", dependencies=[Depends(require_admin)])
 def set_location(slug: str, body: LocationIn, db: DB):
     return s.to_dict(handle(s.set_location, db, slug, body.local_path.strip(), body.repo_url.strip()))
+
+
+@router.post("/projects/{slug}/track", dependencies=[Depends(require_admin)])
+def set_track(slug: str, body: TrackIn, db: DB):
+    return s.to_dict(handle(s.set_track, db, slug, body.track))
 
 
 # --- Missions : l'humain les crée, l'exécutant du PC fixe les lance ---

@@ -6,7 +6,41 @@ import { Ago, Alert, Milestone, MoreText, PhaseTrack, ProjectStatus, Rich, Secti
 import Missions from "./Missions.jsx";
 import Requests from "./Requests.jsx";
 import SwipeTabs from "./Tabs.jsx";
-import { agentName, api, BUG_LABELS, FEATURE_LABELS, fullDate, post, remove } from "./lib.js";
+import { agentName, api, BUG_LABELS, FEATURE_LABELS, fullDate, post, remove, TRACKS } from "./lib.js";
+
+// Parcours du projet : « Entreprise » (toutes les étapes) ou « Perso » (sans stratégie ni croissance).
+function TrackSwitch({ project, onChange }) {
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+  const current = project.track || "entreprise";
+
+  async function choose(track) {
+    if (track === current) return;
+    setError("");
+    setBusy(track);
+    try {
+      await post(`/projects/${project.slug}/track`, { track });
+      onChange();
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy("");
+  }
+
+  return (
+    <>
+      <div className="track-switch" role="group" aria-label="Parcours du projet">
+        <span>Parcours</span>
+        {TRACKS.map(([key, label]) => (
+          <button key={key} type="button" aria-pressed={key === current} disabled={!!busy} onClick={() => choose(key)}>
+            {busy === key ? `${label}…` : label}
+          </button>
+        ))}
+      </div>
+      {error && <Alert>{error}</Alert>}
+    </>
+  );
+}
 
 // Une fonctionnalité proposée par un agent : la lire en entier, la trier, et laisser des observations
 // que les agents liront (lire_projet). Le tri reste modifiable : « Refuser » n'est pas définitif.
@@ -261,7 +295,8 @@ export default function ProjectView({ slug, tab: routeTab, work, status, runner,
         <h1>{project.name}</h1>
         {project.description && <p className="lead">{project.description}</p>}
         {status ? <ProjectStatus status={status} detail /> : <WorkState work={work} idle />}
-        <PhaseTrack phase={project.phase} />
+        <PhaseTrack phase={project.phase} track={project.track} />
+        <TrackSwitch project={project} onChange={onChange} />
       </header>
       {error && <Alert onRetry={onChange}>{error}</Alert>}
 

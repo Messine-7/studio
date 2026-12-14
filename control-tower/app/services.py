@@ -113,17 +113,20 @@ def create_project(
     local_path: str = "",
     phase: str = "idee",
     ports: str = "",
+    track: str = "entreprise",
 ) -> m.Project:
     slug = slugify(slug or name)
     if db.scalar(select(m.Project).where(m.Project.slug == slug)):
         raise Invalid(f"Un projet {slug!r} existe déjà")
+    track = _check(track, m.TRACKS, "parcours")
     project = m.Project(
         slug=slug,
         name=name,
         description=description,
         repo_url=repo_url,
         local_path=local_path,
-        phase=_check(phase, m.PHASES, "phase"),
+        phase=_check_phase(phase, track),
+        track=track,
         ports=ports,
     )
     db.add(project)
@@ -131,9 +134,27 @@ def create_project(
     return project
 
 
+def _check_phase(phase: str, track: str) -> str:
+    """Une phase doit exister dans le parcours du projet (« abandonne » vaut pour tous)."""
+    allowed = m.TRACK_PHASES[track] + ["abandonne"]
+    if phase not in allowed:
+        raise Invalid(f"Phase {phase!r} absente du parcours {track} : {', '.join(allowed)}")
+    return phase
+
+
 def set_phase(db: Session, slug: str, phase: str) -> m.Project:
     project = get_project(db, slug)
-    project.phase = _check(phase, m.PHASES, "phase")
+    project.phase = _check_phase(phase, project.track)
+    db.commit()
+    return project
+
+
+def set_track(db: Session, slug: str, track: str) -> m.Project:
+    project = get_project(db, slug)
+    track = _check(track, m.TRACKS, "parcours")
+    if project.phase not in m.TRACK_PHASES[track] + ["abandonne"]:
+        raise Invalid(f"Le parcours {track} n'a pas de phase {project.phase!r} : change d'abord la phase")
+    project.track = track
     db.commit()
     return project
 

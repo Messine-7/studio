@@ -16,6 +16,15 @@ export const PHASES = [
   ["croissance", "Croissance"],
   ["exploitation", "Exploitation"],
 ];
+// Parcours : un projet perso saute l'étude de marché et la croissance (même liste côté serveur).
+export const TRACKS = [
+  ["entreprise", "Entreprise"],
+  ["perso", "Perso"],
+];
+const PERSO = ["idee", "plan", "usine", "exploitation"];
+export function trackPhases(track) {
+  return track === "perso" ? PHASES.filter(([key]) => PERSO.includes(key)) : PHASES;
+}
 export const MISSION_KINDS = [
   ["reprendre", "Reprendre après ta décision"],
   ["audit", "Audit stratégique (produit existant)"],

@@ -92,6 +92,28 @@ def test_valeurs_invalides_refusees(client):
     assert "erreur" in tool("lire_projet", slug="inconnu")
 
 
+def test_parcours_perso_sans_strategie_ni_croissance(client):
+    perso = tool("creer_projet", nom="RAG local", parcours="perso")
+    assert perso["track"] == "perso"
+    assert tool("creer_projet", nom="Vitrine")["track"] == "entreprise"
+    assert "erreur" in tool("creer_projet", nom="X", parcours="associatif")
+
+    # Un projet perso n'a ni stratégie ni croissance ; il peut toujours être abandonné.
+    assert "erreur" in tool("changer_phase", slug="rag-local", phase="strategie")
+    assert "erreur" in tool("changer_phase", slug="rag-local", phase="croissance")
+    assert tool("changer_phase", slug="rag-local", phase="usine")["phase"] == "usine"
+    assert tool("changer_phase", slug="vitrine", phase="strategie")["phase"] == "strategie"
+
+    # Le parcours se change depuis l'interface, pas sans jeton, et pas vers une phase qu'il n'a pas.
+    assert client.post("/api/projects/rag-local/track", json={"track": "entreprise"}).status_code == 401
+    r = client.post("/api/projects/rag-local/track", json={"track": "entreprise"}, headers=ADMIN)
+    assert r.status_code == 200 and r.json()["track"] == "entreprise"
+    r = client.post("/api/projects/vitrine/track", json={"track": "perso"}, headers=ADMIN)
+    assert r.status_code == 422
+    assert tool("changer_parcours", slug="rag-local", parcours="perso")["track"] == "perso"
+    assert {p["slug"]: p["track"] for p in client.get("/api/projects").json()} == {"rag-local": "perso", "vitrine": "entreprise"}
+
+
 def test_features_bugs_livrables(client):
     tool("creer_projet", nom="ArchivizAI")
     feature = tool("proposer_feature", slug="archivizai", titre="Pages de références", source="humain", priorite="haute")

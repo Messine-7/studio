@@ -4,7 +4,7 @@ import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, Hourglass, MessageSquare, X } from "lucide-react";
 import { AttachmentList, AttachPicker } from "./Attachments.jsx";
-import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post, since } from "./lib.js";
+import { ago, agentName, folder, fullDate, KIND_LABELS, post, since, trackPhases } from "./lib.js";
 
 // Texte Markdown écrit par les agents (titres, gras, listes, tableaux).
 // Liens dans un nouvel onglet ; aucune image (elle chargerait une adresse externe) ;
@@ -126,19 +126,21 @@ export function Sessions({ sessions, projects }) {
 }
 
 // Signature de la tour : la route du projet, de l'idée à l'exploitation.
-export function PhaseTrack({ phase }) {
-  const current = PHASES.findIndex(([key]) => key === phase);
+export function PhaseTrack({ phase, track }) {
+  const phases = trackPhases(track);
+  const current = phases.findIndex(([key]) => key === phase);
   if (current < 0) return <p className="track-label">{phase === "abandonne" ? "Projet abandonné" : phase}</p>;
   return (
     <div className="track-box">
-      <ol className="track" aria-label="Avancement du projet">
-        {PHASES.map(([key, label], i) => (
+      <ol className="track" aria-label={track === "perso" ? "Avancement du projet perso" : "Avancement du projet"}
+        style={{ "--steps": phases.length, "--steps-before-last": phases.length - 1 }}>
+        {phases.map(([key, label], i) => (
           <li key={key} className={i < current ? "done" : i === current ? "now" : ""} aria-current={i === current ? "step" : undefined}>
             <span>{label}</span>
           </li>
         ))}
       </ol>
-      <p className="track-label" aria-hidden="true">{PHASES[current][1]}, étape {current + 1} sur {PHASES.length}</p>
+      <p className="track-label" aria-hidden="true">{phases[current][1]}, étape {current + 1} sur {phases.length}</p>
     </div>
   );
 }
@@ -227,7 +229,7 @@ export function Projects({ projects }) {
               <span className="strip-desc">{p.description}</span>
             </span>
             {p.status ? <ProjectStatus status={p.status} /> : <WorkState work={p.work} />}
-            <PhaseTrack phase={p.phase} />
+            <PhaseTrack phase={p.phase} track={p.track} />
             {p.pending_validations > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.pending_validations} à valider</span>}
             {p.open_requests > 0 && <span className="waiting"><Clock size={16} aria-hidden="true" />{p.open_requests} demande{p.open_requests > 1 ? "s" : ""} pour toi</span>}
           </a>

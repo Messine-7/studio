@@ -1,8 +1,8 @@
-{
+﻿{
   "name": "louk-studio",
   "displayName": "LOUK Studio",
   "description": "Agence dev + marketing simulée par des agents : stratégie, plan produit, puis (V2+) usine, croissance, exploitation. Pilotée par la tour de contrôle LOUK.",
-  "version": "0.7.1",
+  "version": "0.8.0",
   "author": {
     "name": "Lucas Messina"
   },

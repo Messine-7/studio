@@ -131,7 +131,11 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
 .strip strong { display: block; font-size: 1.0625rem; }
 .strip-desc { color: var(--muted); max-width: 70ch; }
 .waiting { display: inline-flex; align-items: center; gap: 6px; justify-self: start; padding: 4px 10px; border-radius: 8px; background: var(--wait-bg); color: var(--wait); font-size: .875rem; font-weight: 600; }
-.track { display: grid; grid-template-columns: repeat(6, 1fr); font-size: .8125rem; color: var(--muted); }
+.track { display: grid; grid-template-columns: repeat(var(--steps, 6), 1fr); font-size: .8125rem; color: var(--muted); }
+.track-switch { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; font-size: .875rem; color: var(--muted); }
+.track-switch button { min-height: 36px; padding: 4px 14px; border: 1px solid var(--line); border-radius: 8px; background: transparent; color: var(--ink); font: inherit; cursor: pointer; }
+.track-switch button[aria-pressed="true"] { border-color: var(--accent); background: var(--accent); color: var(--on-accent, #fff); font-weight: 600; cursor: default; }
+.track-switch button:disabled:not([aria-pressed="true"]) { opacity: .5; cursor: wait; }
 .track li { position: relative; padding-top: 22px; }
 .track li::before { content: ""; position: absolute; top: 6px; left: 0; right: 0; height: 2px; background: var(--line); }
 .track li:last-child::before { display: none; }
@@ -262,7 +266,7 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
   .decide .buttons button { flex: 1; min-height: 48px; }
   .track li { padding-top: 14px; }
   .track li:last-child { width: 12px; }
-  .track { grid-template-columns: repeat(5, 1fr) 12px; }
+  .track { grid-template-columns: repeat(var(--steps-before-last, 5), 1fr) 12px; }
   .track span { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
   .track-box .track-label { display: block; margin-top: 6px; color: var(--ink); font-weight: 600; }
   .chat-open { right: max(16px, env(safe-area-inset-right)); bottom: calc(var(--bar) + 16px + env(safe-area-inset-bottom)); }

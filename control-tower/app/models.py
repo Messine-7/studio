@@ -9,6 +9,13 @@ from .db import Base
 
 # Phases d'un projet, dans l'ordre du cycle de vie.
 PHASES = ["idee", "strategie", "plan", "usine", "croissance", "exploitation", "abandonne"]
+# Parcours d'un projet. « entreprise » : produit à vendre, toutes les phases.
+# « perso » : outil pour l'humain, sans étude de marché ni croissance (il le présente lui-même, sur LinkedIn).
+TRACKS = ["entreprise", "perso"]
+TRACK_PHASES = {
+    "entreprise": ["idee", "strategie", "plan", "usine", "croissance", "exploitation"],
+    "perso": ["idee", "plan", "usine", "exploitation"],
+}
 # Jalons qui exigent la validation de l'humain.
 MILESTONE_KINDS = ["go_no_go", "stack", "mise_en_prod", "contenus", "budget_pub", "autre"]
 MILESTONE_STATUSES = ["en_attente", "valide", "refuse"]
@@ -34,6 +41,7 @@ class Project(Base):
     name: Mapped[str] = mapped_column(String(200))
     description: Mapped[str] = mapped_column(Text, default="")
     phase: Mapped[str] = mapped_column(String(32), default="idee")
+    track: Mapped[str] = mapped_column(String(16), default="entreprise")
     repo_url: Mapped[str] = mapped_column(String(300), default="")
     local_path: Mapped[str] = mapped_column(String(300), default="")
     budget_eur_month: Mapped[int] = mapped_column(Integer, default=0)

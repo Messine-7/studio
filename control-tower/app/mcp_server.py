@@ -67,10 +67,23 @@ def lire_projet(slug: str) -> str:
 
 
 @mcp.tool()
-def creer_projet(nom: str, description: str = "", slug: str = "", repo_url: str = "", chemin_local: str = "") -> str:
-    """Crée un projet dans la tour de contrôle (phase « idee »)."""
+def creer_projet(
+    nom: str, description: str = "", slug: str = "", repo_url: str = "", chemin_local: str = "", parcours: str = "entreprise"
+) -> str:
+    """Crée un projet dans la tour de contrôle (phase « idee »).
+    parcours : « entreprise » (produit à vendre : idee, strategie, plan, usine, croissance, exploitation) ou
+    « perso » (outil pour l'humain : idee, plan, usine, exploitation ; ni étude de marché ni croissance,
+    l'humain le présente lui-même sur LinkedIn). Demande à l'humain s'il ne l'a pas dit."""
     return json.dumps(
-        _run(s.create_project, nom, description=description, slug=slug, repo_url=repo_url, local_path=chemin_local),
+        _run(
+            s.create_project,
+            nom,
+            description=description,
+            slug=slug,
+            repo_url=repo_url,
+            local_path=chemin_local,
+            track=parcours,
+        ),
         ensure_ascii=False,
     )
 
@@ -84,9 +97,16 @@ def definir_dossier(slug: str, chemin_local: str, repo_url: str = "") -> str:
 
 @mcp.tool()
 def changer_phase(slug: str, phase: str) -> str:
-    """Change la phase d'un projet : idee, strategie, plan, usine, croissance, exploitation, abandonne.
-    Ne passe à la phase suivante qu'après un jalon validé par l'humain."""
+    """Change la phase d'un projet, parmi celles de son parcours (champ track) :
+    entreprise = idee, strategie, plan, usine, croissance, exploitation ; perso = idee, plan, usine, exploitation ;
+    abandonne pour les deux. Ne passe à la phase suivante qu'après un jalon validé par l'humain."""
     return json.dumps(_run(s.set_phase, slug, phase), ensure_ascii=False)
+
+
+@mcp.tool()
+def changer_parcours(slug: str, parcours: str) -> str:
+    """Change le parcours d'un projet : « entreprise » ou « perso ». Seulement à la demande de l'humain."""
+    return json.dumps(_run(s.set_track, slug, parcours), ensure_ascii=False)
 
 
 @mcp.tool()
