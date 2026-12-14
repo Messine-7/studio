@@ -2,8 +2,8 @@
 
 from datetime import datetime, timezone
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text
-from sqlalchemy.orm import Mapped, mapped_column, relationship
+from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, LargeBinary, String, Text
+from sqlalchemy.orm import Mapped, deferred, mapped_column, relationship
 
 from .db import Base
 
@@ -61,6 +61,7 @@ class Milestone(Base):
     decided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     project: Mapped[Project] = relationship(back_populates="milestones")
+    pieces_jointes: Mapped[list["PieceJointe"]] = relationship(lazy="selectin", order_by="PieceJointe.id")
 
 
 class Demande(Base):
@@ -80,6 +81,7 @@ class Demande(Base):
     closed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     project: Mapped[Project] = relationship()
+    pieces_jointes: Mapped[list["PieceJointe"]] = relationship(lazy="selectin", order_by="PieceJointe.id")
 
 
 class Feature(Base):
@@ -95,6 +97,27 @@ class Feature(Base):
     # Remarques de l'humain sur la proposition, lues par les agents (lire_projet).
     observations: Mapped[str] = mapped_column(Text, default="")
     observations_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    pieces_jointes: Mapped[list["PieceJointe"]] = relationship(lazy="selectin", order_by="PieceJointe.id")
+
+
+class PieceJointe(Base):
+    """Fichier joint par l'humain à un commentaire : décision sur un jalon, réponse à une demande,
+    observation sur une fonctionnalité. Les agents le lisent avec l'outil MCP lire_piece_jointe."""
+
+    __tablename__ = "pieces_jointes"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    project_id: Mapped[int] = mapped_column(ForeignKey("projects.id"), index=True)
+    milestone_id: Mapped[int | None] = mapped_column(ForeignKey("milestones.id"), index=True, nullable=True)
+    demande_id: Mapped[int | None] = mapped_column(ForeignKey("demandes.id"), index=True, nullable=True)
+    feature_id: Mapped[int | None] = mapped_column(ForeignKey("features.id"), index=True, nullable=True)
+    nom: Mapped[str] = mapped_column(String(200))
+    media_type: Mapped[str] = mapped_column(String(100))
+    taille: Mapped[int] = mapped_column(Integer)
+    # Chargé seulement quand on lit le fichier : les listes de pièces jointes restent légères.
+    data: Mapped[bytes] = deferred(mapped_column(LargeBinary))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

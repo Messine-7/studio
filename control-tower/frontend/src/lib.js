@@ -85,6 +85,7 @@ async function request(path, options = {}) {
 }
 export const api = async (path, options) => (await request(path, options)).json();
 export const post = (path, body) => api(path, { method: "POST", body: JSON.stringify(body) });
+export const remove = (path) => request(path, { method: "DELETE" });
 
 // Réponse de Claude au fil de l'eau : une ligne JSON par événement.
 export async function streamChat(project, message, images, onEvent) {
@@ -118,4 +119,22 @@ export function ago(iso) {
   if (min < 60) return `il y a ${min} min`;
   if (min < 1440) return `il y a ${Math.floor(min / 60)} h`;
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
+}
+
+// Photo de l'iPhone ou capture : réduite et convertie en JPEG avant l'envoi (quelques centaines de Ko).
+// 1568 px : au-delà, l'API de Claude réduit l'image de toute façon.
+export async function shrink(file, maxSide = 1568) {
+  const bitmap = await createImageBitmap(file).catch(() => null);
+  if (!bitmap) throw new Error(`Image illisible : ${file.name || "sans nom"}`);
+  const scale = Math.min(1, maxSide / Math.max(bitmap.width, bitmap.height));
+  const canvas = document.createElement("canvas");
+  canvas.width = Math.round(bitmap.width * scale);
+  canvas.height = Math.round(bitmap.height * scale);
+  const ctx = canvas.getContext("2d");
+  ctx.fillStyle = "#fff"; // fond blanc pour les PNG transparents
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
+  bitmap.close?.();
+  const url = canvas.toDataURL("image/jpeg", 0.85);
+  return { media_type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
 }

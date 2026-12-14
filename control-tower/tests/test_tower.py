@@ -331,3 +331,85 @@ def test_chat_avec_image(client, claude):
         body = {"project": "archivizai", "message": "", "images": images}
         assert client.post("/api/chat", json=body, headers=ADMIN).status_code == 422
     assert len(thread(client, "archivizai")["messages"]) == 2
+
+
+PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
+
+
+def b64(text: str) -> str:
+    import base64
+
+    return base64.b64encode(text.encode()).decode()
+
+
+def test_pieces_jointes_aux_commentaires(client):
+    from mcp_types import ImageContent, TextContent
+
+    tool("creer_projet", nom="ArchivizAI")
+    jalon = tool("demander_validation", slug="archivizai", type_jalon="stack", titre="Stack", resume="Django")
+    url = f"/api/milestones/{jalon['id']}/decision"
+
+    # Format refusé ou base64 abîmé : rien n'est décidé.
+    for piece in ({"nom": "a.svg", "media_type": "image/svg+xml", "data": b64("<svg/>")}, {"nom": "a.png", "media_type": "image/png", "data": "!!"}):
+        r = client.post(url, json={"status": "valide", "pieces_jointes": [piece]}, headers=ADMIN)
+        assert r.status_code == 422, r.text
+    assert tool("lire_validation", id_jalon=jalon["id"])["status"] == "en_attente"
+
+    pieces = [
+        {"nom": "maquette.png", "media_type": "image/png", "data": PNG},
+        {"nom": "notes.md", "media_type": "text/markdown", "data": b64("# Garder Postgres")},
+    ]
+    r = client.post(url, json={"status": "refuse", "comment": "Voir la maquette", "pieces_jointes": pieces}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    lues = tool("lire_validation", id_jalon=jalon["id"])["pieces_jointes"]
+    assert [p["nom"] for p in lues] == ["maquette.png", "notes.md"] and "data" not in lues[0]
+
+    # L'interface ouvre le fichier ; les agents le lisent avec l'outil MCP.
+    f = client.get(f"/api/pieces-jointes/{lues[0]['id']}")
+    assert f.status_code == 200 and f.headers["content-type"] == "image/png" and f.content[:4] == b"\x89PNG"
+    image = mcp_server.lire_piece_jointe(id_piece=lues[0]["id"])
+    assert image[0].startswith("Pièce jointe") and image[1].to_image_content().mime_type == "image/png"
+    assert "# Garder Postgres" in mcp_server.lire_piece_jointe(id_piece=lues[1]["id"])[0]
+    assert "erreur" in mcp_server.lire_piece_jointe(id_piece=999)[0]
+
+    # Une décision envoyée garde ses pièces.
+    assert client.delete(f"/api/pieces-jointes/{lues[0]['id']}", headers=ADMIN).status_code == 422
+
+    # Question : une pièce jointe seule suffit comme réponse.
+    q = tool("demander_a_l_humain", slug="archivizai", type_demande="question", titre="Quel logo ?")
+    r = client.post(f"/api/requests/{q['id']}/close", json={"status": "repondue", "pieces_jointes": [pieces[0]]}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    assert tool("lire_projet", slug="archivizai")["demandes"][0]["pieces_jointes"][0]["nom"] == "maquette.png"
+
+    # Observation : pièces ajoutées sans texte, puis retirées.
+    feat = tool("proposer_feature", slug="archivizai", titre="Export PDF")
+    furl = f"/api/features/{feat['id']}/observations"
+    r = client.post(furl, json={"observations": "", "pieces_jointes": [pieces[1]]}, headers=ADMIN).json()
+    assert r["pieces_jointes"][0]["nom"] == "notes.md" and r["observations_at"]
+    pid = r["pieces_jointes"][0]["id"]
+    assert client.delete(f"/api/pieces-jointes/{pid}").status_code == 401
+    assert client.delete(f"/api/pieces-jointes/{pid}", headers=ADMIN).status_code == 204
+    assert client.get(f"/api/pieces-jointes/{pid}").status_code == 404
+    assert client.get("/api/projects/archivizai").json()["features"][0]["pieces_jointes"] == []
+
+
+def test_piece_jointe_pdf_lue_en_texte():
+    import base64
+    import io
+
+    from pypdf import PdfWriter
+
+    from app import services as s
+    from app.db import SessionLocal
+
+    tool("creer_projet", nom="ArchivizAI")
+    q = tool("demander_a_l_humain", slug="archivizai", type_demande="question", titre="Devis ?")
+    writer, buf = PdfWriter(), io.BytesIO()
+    writer.add_blank_page(width=200, height=200)  # page sans texte, comme un PDF scanné
+    writer.write(buf)
+    piece = {"nom": "devis.pdf", "media_type": "application/pdf", "data": base64.b64encode(buf.getvalue()).decode()}
+    with SessionLocal() as db:
+        s.close_request(db, q["id"], "repondue", "Voir le devis", [piece])
+    pid = tool("lire_projet", slug="archivizai")["demandes"][0]["pieces_jointes"][0]["id"]
+    texte = mcp_server.lire_piece_jointe(id_piece=pid)[0]
+    assert "devis.pdf" in texte and "aucun texte extractible" in texte

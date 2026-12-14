@@ -1,9 +1,10 @@
 """API REST utilisée par l'interface de la tour de contrôle."""
 
 from typing import Annotated
+from urllib.parse import quote
 
 from fastapi import APIRouter, Depends, Header, HTTPException
-from fastapi.responses import StreamingResponse
+from fastapi.responses import Response, StreamingResponse
 from pydantic import BaseModel, Field
 from sqlalchemy.orm import Session
 
@@ -42,9 +43,19 @@ class ProjectIn(BaseModel):
     ports: str = ""
 
 
+class PieceJointeIn(BaseModel):
+    nom: str = Field(default="", max_length=300)
+    media_type: str = Field(max_length=100)
+    data: str = Field(max_length=14_000_000)  # base64 d'au plus 10 Mo
+
+
+Pieces = Annotated[list[PieceJointeIn], Field(default_factory=list, max_length=5)]
+
+
 class DecisionIn(BaseModel):
     status: str  # "valide" ou "refuse"
     comment: str = ""
+    pieces_jointes: Pieces
 
 
 class StatusIn(BaseModel):
@@ -55,10 +66,12 @@ class StatusIn(BaseModel):
 class CloseRequestIn(BaseModel):
     status: str  # faite, repondue ou abandonnee
     answer: str = Field("", max_length=10000)
+    pieces_jointes: Pieces
 
 
 class ObservationsIn(BaseModel):
     observations: str = Field("", max_length=10000)
+    pieces_jointes: Pieces
 
 
 class AgentRunIn(BaseModel):
@@ -216,7 +229,8 @@ def list_milestones(db: DB, status: str | None = None, project: str | None = Non
 
 @router.post("/milestones/{milestone_id}/decision", dependencies=[Depends(require_admin)])
 def decide(milestone_id: int, body: DecisionIn, db: DB):
-    return s.to_dict(handle(s.decide_milestone, db, milestone_id, body.status, body.comment))
+    files = [x.model_dump() for x in body.pieces_jointes]
+    return s.to_dict(handle(s.decide_milestone, db, milestone_id, body.status, body.comment, files))
 
 
 @router.post("/features/{feature_id}/status", dependencies=[Depends(require_admin)])
@@ -231,12 +245,37 @@ def list_requests(db: DB, status: str | None = None, project: str | None = None)
 
 @router.post("/requests/{request_id}/close", dependencies=[Depends(require_admin)])
 def close_request(request_id: int, body: CloseRequestIn, db: DB):
-    return s.to_dict(handle(s.close_request, db, request_id, body.status, body.answer))
+    files = [x.model_dump() for x in body.pieces_jointes]
+    return s.to_dict(handle(s.close_request, db, request_id, body.status, body.answer, files))
 
 
 @router.post("/features/{feature_id}/observations", dependencies=[Depends(require_admin)])
 def feature_observations(feature_id: int, body: ObservationsIn, db: DB):
-    return s.to_dict(handle(s.annotate_feature, db, feature_id, body.observations))
+    files = [x.model_dump() for x in body.pieces_jointes]
+    return s.to_dict(handle(s.annotate_feature, db, feature_id, body.observations, files))
+
+
+# Lecture libre comme le reste de la tour (une image ou un lien s'ouvre ainsi sur l'iPhone) ;
+# l'envoi et le retrait exigent le jeton.
+@router.get("/pieces-jointes/{attachment_id}")
+def attachment_file(attachment_id: int, db: DB, telecharger: bool = False):
+    piece = handle(s.get_attachment, db, attachment_id)
+    mode = "attachment" if telecharger else "inline"
+    return Response(
+        piece.data,
+        media_type=piece.media_type,  # Starlette ajoute charset=utf-8 aux textes
+        headers={
+            "Content-Disposition": f"{mode}; filename*=UTF-8''{quote(piece.nom)}",
+            # Formats acceptés : images (sans SVG), PDF et textes ; nosniff empêche d'en faire du HTML.
+            "X-Content-Type-Options": "nosniff",
+            "Cache-Control": "private, max-age=86400",
+        },
+    )
+
+
+@router.delete("/pieces-jointes/{attachment_id}", dependencies=[Depends(require_admin)], status_code=204)
+def attachment_delete(attachment_id: int, db: DB):
+    handle(s.delete_attachment, db, attachment_id)
 
 
 @router.post("/bugs/{bug_id}/status", dependencies=[Depends(require_admin)])

@@ -2,11 +2,13 @@
 // Affiché en tête du projet, au-dessus des onglets, et sur la page « À valider ».
 import { useState } from "react";
 import { Check, ChevronDown, ListChecks, MessageCircleQuestionMark, Send } from "lucide-react";
+import { AttachPicker } from "./Attachments.jsx";
 import { Ago, Alert, Rich } from "./components.jsx";
 import { agentName, post } from "./lib.js";
 
 function RequestCard({ item, projectName, onDone }) {
   const [answer, setAnswer] = useState("");
+  const [files, setFiles] = useState([]);
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [note, setNote] = useState(false); // remarque facultative d'une action, dépliée à la demande
@@ -19,7 +21,8 @@ function RequestCard({ item, projectName, onDone }) {
     setError("");
     setBusy(status);
     try {
-      await post(`/requests/${item.id}/close`, { status, answer });
+      // « Plus d'actualité » n'emporte pas les fichiers : ils ne servent plus.
+      await post(`/requests/${item.id}/close`, { status, answer, pieces_jointes: status === "abandonnee" ? [] : files });
       onDone();
     } catch (e) {
       setError(e.message);
@@ -43,14 +46,15 @@ function RequestCard({ item, projectName, onDone }) {
               {question ? "Ta réponse" : "Remarque pour Claude"} {!question && <span>(facultatif)</span>}
             </label>
             <textarea id={fieldId} name="reponse" rows={question ? 3 : 2} value={answer} onChange={(e) => setAnswer(e.target.value)} autoFocus={note && !question} />
+            <AttachPicker files={files} setFiles={setFiles} disabled={!!busy} />
           </>
         )}
         <div className="buttons">
-          <button className="primary" type="submit" disabled={!!busy || (question && !answer.trim())}>
+          <button className="primary" type="submit" disabled={!!busy || (question && !answer.trim() && !files.length)}>
             {question ? <Send size={18} aria-hidden="true" /> : <Check size={18} aria-hidden="true" />}
             {question ? (busy === "repondue" ? "Envoi…" : "Répondre") : busy === "faite" ? "Enregistrement…" : "C'est fait"}
           </button>
-          {!question && !note && <button type="button" className="link" onClick={() => setNote(true)}>Ajouter une remarque</button>}
+          {!question && !note && <button type="button" className="link" onClick={() => setNote(true)}>Ajouter une remarque ou un fichier</button>}
           <button type="button" className="link" disabled={!!busy} onClick={() => close("abandonnee")}>Plus d'actualité</button>
         </div>
         {error && <Alert>{error}</Alert>}

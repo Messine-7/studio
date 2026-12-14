@@ -1,17 +1,19 @@
 // Page d'un projet : sa route, ses jalons, puis tout ce que les agents ont déposé.
 import { useEffect, useState } from "react";
 import { ArrowLeft, Check, MessageSquareText, X } from "lucide-react";
+import { AttachmentList, AttachPicker } from "./Attachments.jsx";
 import { Ago, Alert, Milestone, MoreText, PhaseTrack, ProjectStatus, Rich, Section, Skeleton, WorkState } from "./components.jsx";
 import Missions from "./Missions.jsx";
 import Requests from "./Requests.jsx";
 import SwipeTabs from "./Tabs.jsx";
-import { agentName, api, BUG_LABELS, FEATURE_LABELS, fullDate, post } from "./lib.js";
+import { agentName, api, BUG_LABELS, FEATURE_LABELS, fullDate, post, remove } from "./lib.js";
 
 // Une fonctionnalité proposée par un agent : la lire en entier, la trier, et laisser des observations
 // que les agents liront (lire_projet). Le tri reste modifiable : « Refuser » n'est pas définitif.
 function FeatureRow({ feature: f, onChange }) {
   const [open, setOpen] = useState(false);
   const [draft, setDraft] = useState(f.observations || "");
+  const [files, setFiles] = useState([]); // fichiers choisis, pas encore envoyés
   const [busy, setBusy] = useState("");
   const [error, setError] = useState("");
   const [saved, setSaved] = useState(false);
@@ -21,7 +23,8 @@ function FeatureRow({ feature: f, onChange }) {
     if (draft.trim() === base) setDraft(f.observations || "");
     setBase(f.observations || "");
   }
-  const changed = draft.trim() !== (f.observations || "");
+  const changed = draft.trim() !== (f.observations || "") || files.length > 0;
+  const pieces = f.pieces_jointes || [];
   const fieldId = `obs-${f.id}`;
 
   async function act(kind, status) {
@@ -29,9 +32,25 @@ function FeatureRow({ feature: f, onChange }) {
     setSaved(false);
     setBusy(kind);
     try {
-      if (changed) await post(`/features/${f.id}/observations`, { observations: draft });
+      if (changed) {
+        await post(`/features/${f.id}/observations`, { observations: draft, pieces_jointes: files });
+        setFiles([]);
+      }
       if (status) await post(`/features/${f.id}/status`, { status });
       setSaved(!status);
+      onChange();
+    } catch (e) {
+      setError(e.message);
+    }
+    setBusy("");
+  }
+
+  async function drop(piece) {
+    if (!window.confirm(`Retirer ${piece.nom} ?`)) return;
+    setError("");
+    setBusy("drop");
+    try {
+      await remove(`/pieces-jointes/${piece.id}`);
       onChange();
     } catch (e) {
       setError(e.message);
@@ -58,6 +77,7 @@ function FeatureRow({ feature: f, onChange }) {
       {f.observations && !open && (
         <p className="note"><MessageSquareText size={16} aria-hidden="true" /><span><span className="note-label">Ton observation : </span>{f.observations}</span></p>
       )}
+      {!open && <AttachmentList items={pieces} />}
       {open && (
         <div className="feature-edit">
           <label htmlFor={fieldId}>
@@ -71,6 +91,8 @@ function FeatureRow({ feature: f, onChange }) {
             value={draft}
             onChange={(e) => { setDraft(e.target.value); setSaved(false); }}
           />
+          <AttachmentList items={pieces} onRemove={drop} busy={!!busy} />
+          <AttachPicker files={files} setFiles={(v) => { setFiles(v); setSaved(false); }} disabled={!!busy} />
           {f.observations_at && <p className="meta">Dernière observation le {fullDate(f.observations_at)}</p>}
           <div className="buttons">
             {f.status !== "acceptee" && decide("acceptee", f.status === "proposee" ? "Accepter" : "Accepter finalement", Check, "primary")}
@@ -86,7 +108,7 @@ function FeatureRow({ feature: f, onChange }) {
         </div>
       )}
       <button type="button" className="link" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {open ? "Réduire" : f.status === "proposee" ? "Lire, commenter et trier" : f.observations ? "Lire et modifier ton observation" : "Lire et ajouter une observation"}
+        {open ? "Réduire" : f.status === "proposee" ? "Lire, commenter et trier" : f.observations || pieces.length ? "Lire et modifier ton observation" : "Lire et ajouter une observation"}
       </button>
     </li>
   );

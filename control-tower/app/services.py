@@ -4,6 +4,8 @@ Règle d'or : aucune fonction appelée par les agents ne peut valider un jalon.
 Seule `decide_milestone`, exposée par l'API et protégée par le jeton admin, le fait.
 """
 
+import base64
+import binascii
 import re
 import unicodedata
 from datetime import datetime, timedelta, timezone
@@ -35,6 +37,58 @@ def slugify(text: str) -> str:
     text = unicodedata.normalize("NFKD", text).encode("ascii", "ignore").decode()
     slug = re.sub(r"[^a-z0-9]+", "-", text.lower()).strip("-")
     return slug[:64] or "projet"
+
+
+# --- Pièces jointes de l'humain ---------------------------------------------
+
+# Images (réduites par l'interface), PDF et textes : ce que les agents savent lire.
+ATTACHMENT_TYPES = {
+    "image/jpeg", "image/png", "image/gif", "image/webp",
+    "application/pdf",
+    "text/plain", "text/markdown", "text/csv", "application/json",
+}
+ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
+ATTACHMENTS_PER_COMMENT = 5
+
+
+def _attachments(files: list[dict] | None, **target) -> list[m.PieceJointe]:
+    """Pièces jointes envoyées par l'interface ({nom, media_type, data en base64}), contrôlées."""
+    files = files or []
+    if len(files) > ATTACHMENTS_PER_COMMENT:
+        raise Invalid(f"{ATTACHMENTS_PER_COMMENT} pièces jointes au plus par commentaire")
+    out = []
+    for f in files:
+        nom = (f.get("nom") or "").strip().replace("/", "_").replace("\\", "_")[:200] or "piece-jointe"
+        media_type = (f.get("media_type") or "").split(";")[0].strip().lower()
+        if media_type not in ATTACHMENT_TYPES:
+            raise Invalid(f"{nom} : format non pris en charge (images, PDF, texte, Markdown, CSV ou JSON)")
+        try:
+            data = base64.b64decode(f.get("data") or "", validate=True)
+        except (binascii.Error, ValueError):
+            raise Invalid(f"{nom} : fichier illisible") from None
+        if not data:
+            raise Invalid(f"{nom} : fichier vide")
+        if len(data) > ATTACHMENT_MAX_BYTES:
+            raise Invalid(f"{nom} : trop lourd, 10 Mo au plus")
+        out.append(m.PieceJointe(nom=nom, media_type=media_type, taille=len(data), data=data, **target))
+    return out
+
+
+def get_attachment(db: Session, attachment_id: int) -> m.PieceJointe:
+    piece = db.get(m.PieceJointe, attachment_id)
+    if piece is None:
+        raise NotFound(f"Pièce jointe inconnue : {attachment_id}")
+    return piece
+
+
+def delete_attachment(db: Session, attachment_id: int) -> None:
+    """Réservé à l'humain : seules les pièces d'une observation se retirent (une décision ou une
+    réponse envoyée est définitive, les agents ont pu la lire)."""
+    piece = get_attachment(db, attachment_id)
+    if piece.feature_id is None:
+        raise Invalid("Seules les pièces jointes d'une observation peuvent être retirées.")
+    db.delete(piece)
+    db.commit()
 
 
 def get_project(db: Session, slug: str) -> m.Project:
@@ -134,12 +188,16 @@ def list_milestones(db: Session, status: str | None = None, slug: str | None = N
     return list(db.scalars(query))
 
 
-def decide_milestone(db: Session, milestone_id: int, status: str, comment: str = "") -> m.Milestone:
+def decide_milestone(
+    db: Session, milestone_id: int, status: str, comment: str = "", files: list[dict] | None = None
+) -> m.Milestone:
     """Réservé à l'humain (API protégée). Enregistre aussi la décision au journal."""
     milestone = get_milestone(db, milestone_id)
     if milestone.status != "en_attente":
         raise Invalid(f"Ce jalon est déjà {milestone.status}")
-    milestone.status = _check(status, ["valide", "refuse"], "status")
+    _check(status, ["valide", "refuse"], "status")
+    milestone.pieces_jointes.extend(_attachments(files, project_id=milestone.project_id))
+    milestone.status = status
     milestone.decision_comment = comment
     milestone.decided_at = m.now()
     verdict = "validé" if status == "valide" else "refusé"
@@ -188,24 +246,29 @@ def update_feature_status(db: Session, feature_id: int, status: str) -> m.Featur
     return feature
 
 
-def annotate_feature(db: Session, feature_id: int, observations: str) -> m.Feature:
-    """Réservé à l'humain (API protégée) : ses observations sur une fonctionnalité proposée."""
+def annotate_feature(db: Session, feature_id: int, observations: str, files: list[dict] | None = None) -> m.Feature:
+    """Réservé à l'humain (API protégée) : ses observations sur une fonctionnalité proposée,
+    avec d'éventuelles pièces jointes (ajoutées à celles déjà là)."""
     feature = db.get(m.Feature, feature_id)
     if feature is None:
         raise NotFound(f"Feature inconnue : {feature_id}")
     observations = observations.strip()
-    if observations == feature.observations:
+    pieces = _attachments(files, project_id=feature.project_id)
+    if observations == feature.observations and not pieces:
         return feature
-    feature.observations = observations
-    feature.observations_at = m.now() if observations else None
+    feature.pieces_jointes.extend(pieces)
+    feature.observations_at = m.now() if observations or feature.pieces_jointes else None
+    noms = ", ".join(p.nom for p in pieces)
+    title = f"Observation sur la fonctionnalité « {feature.title} »" if observations or pieces else f"Observation retirée : « {feature.title} »"
     db.add(
         m.Decision(
             project_id=feature.project_id,
-            title=f"Observation sur la fonctionnalité « {feature.title} »" if observations else f"Observation retirée : « {feature.title} »",
-            rationale=observations,
+            title=title[:200],
+            rationale=observations + (f"\n\nPièces jointes : {noms}" if noms else ""),
             author="humain",
         )
     )
+    feature.observations = observations
     db.commit()
     return feature
 
@@ -238,7 +301,9 @@ def list_requests(db: Session, slug: str | None = None, status: str | None = Non
     return list(db.scalars(query))
 
 
-def close_request(db: Session, request_id: int, status: str, answer: str = "") -> m.Demande:
+def close_request(
+    db: Session, request_id: int, status: str, answer: str = "", files: list[dict] | None = None
+) -> m.Demande:
     """Réservé à l'humain (API protégée) : action faite, question répondue, ou demande abandonnée."""
     demande = db.get(m.Demande, request_id)
     if demande is None:
@@ -247,8 +312,10 @@ def close_request(db: Session, request_id: int, status: str, answer: str = "") -
         raise Invalid(f"Cette demande est déjà {demande.status}.")
     _check(status, ["faite", "repondue", "abandonnee"], "status")
     answer = answer.strip()
-    if status == "repondue" and not answer:
-        raise Invalid("Écris ta réponse avant de l'envoyer.")
+    pieces = _attachments(files, project_id=demande.project_id)
+    if status == "repondue" and not answer and not pieces:
+        raise Invalid("Écris ta réponse (ou joins un fichier) avant de l'envoyer.")
+    demande.pieces_jointes.extend(pieces)
     demande.status = status
     demande.answer = answer
     demande.closed_at = m.now()
@@ -424,6 +491,8 @@ def recent_agent_runs(db: Session, limit: int = 50) -> list[m.AgentRun]:
 
 
 def to_dict(obj) -> dict[str, Any]:
+    if isinstance(obj, m.PieceJointe):
+        return attachment_info(obj)  # jamais le contenu, qui n'est pas chargé
     data = {}
     for column in obj.__table__.columns:
         value = getattr(obj, column.name)
@@ -432,4 +501,11 @@ def to_dict(obj) -> dict[str, Any]:
         data[column.name] = value.isoformat() if hasattr(value, "isoformat") else value
     if isinstance(obj, (m.Milestone, m.Demande)):
         data["project_slug"] = obj.project.slug
+    if isinstance(obj, (m.Milestone, m.Demande, m.Feature)):
+        data["pieces_jointes"] = [attachment_info(p) for p in obj.pieces_jointes]
     return data
+
+
+def attachment_info(piece: m.PieceJointe) -> dict[str, Any]:
+    """Ce qu'on montre d'une pièce jointe sans son contenu (lisible avec lire_piece_jointe)."""
+    return {"id": piece.id, "nom": piece.nom, "media_type": piece.media_type, "taille": piece.taille}

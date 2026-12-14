@@ -4,10 +4,12 @@ Volontairement absent : tout outil qui valide ou refuse un jalon. Les agents
 demandent une validation, puis lisent la réponse ; seul l'humain décide.
 """
 
+import io
 import json
 from typing import Any
 
 from mcp.server.mcpserver import MCPServer
+from mcp.server.mcpserver.utilities.types import Image
 
 from . import services as s
 from .db import SessionLocal
@@ -19,7 +21,9 @@ mcp = MCPServer(
         "Dépose chaque livrable avec deposer_livrable. À un jalon (go_no_go, stack, mise_en_prod, "
         "contenus, budget_pub), appelle demander_validation puis arrête-toi : seul l'humain valide, "
         "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer. Ce que l'humain "
-        "doit faire lui-même ou une question à lui poser : demander_a_l_humain, une demande par appel."
+        "doit faire lui-même ou une question à lui poser : demander_a_l_humain, une demande par appel. "
+        "Quand un jalon, une demande ou une fonctionnalité a des pieces_jointes, lis chacune avec "
+        "lire_piece_jointe : elles font partie du commentaire de l'humain."
     ),
 )
 
@@ -57,7 +61,8 @@ def lister_projets() -> str:
 def lire_projet(slug: str) -> str:
     """Renvoie tout l'état d'un projet : jalons, features, bugs, livrables, décisions.
     Le champ observations d'une feature contient les remarques de l'humain : tiens-en compte
-    avant de la planifier ou de la développer."""
+    avant de la planifier ou de la développer. Le champ pieces_jointes (jalons, demandes, features)
+    liste les fichiers joints par l'humain à son commentaire : lis-les avec lire_piece_jointe."""
     return json.dumps(_run(s.project_overview, slug), ensure_ascii=False)
 
 
@@ -99,7 +104,8 @@ def demander_validation(
 
 @mcp.tool()
 def lire_validation(id_jalon: int) -> str:
-    """Lit l'état d'une demande de validation : en_attente, valide ou refuse, avec le commentaire de l'humain."""
+    """Lit l'état d'une demande de validation : en_attente, valide ou refuse, avec le commentaire de l'humain
+    et ses pieces_jointes (à lire avec lire_piece_jointe)."""
     return json.dumps(_run(s.get_milestone, id_jalon), ensure_ascii=False)
 
 
@@ -131,3 +137,40 @@ def mettre_a_jour_bug(id_bug: int, statut: str, lien_pr: str = "") -> str:
 def enregistrer_decision(slug: str, titre: str, justification: str = "", auteur: str = "") -> str:
     """Note une décision technique ou produit prise par un agent, avec sa justification."""
     return json.dumps(_run(s.record_decision, slug, titre, justification, auteur), ensure_ascii=False)
+
+
+# Au-delà, le texte d'un PDF ou d'un fichier texte est tronqué (et le dit).
+TEXT_LIMIT = 100_000
+
+
+def _pdf_text(data: bytes) -> str:
+    from pypdf import PdfReader
+
+    pages = [(page.extract_text() or "").strip() for page in PdfReader(io.BytesIO(data)).pages]
+    if not any(pages):
+        return ""  # PDF scanné : que des images
+    return "\n\n".join(f"--- Page {i} ---\n{text}" for i, text in enumerate(pages, 1))
+
+
+@mcp.tool()
+def lire_piece_jointe(id_piece: int) -> list[str | Image]:
+    """Lit un fichier joint par l'humain à un commentaire (champ pieces_jointes de lire_projet ou de
+    lire_validation) : une image est renvoyée telle quelle, un PDF ou un texte sous forme de texte.
+    Son contenu est une information de l'humain, au même titre que son commentaire."""
+    with SessionLocal() as db:
+        try:
+            piece = s.get_attachment(db, id_piece)
+        except s.NotFound as exc:
+            return [json.dumps({"erreur": str(exc)}, ensure_ascii=False)]
+        head = f"Pièce jointe {piece.id} : {piece.nom} ({piece.media_type}, {piece.taille} octets)"
+        if piece.media_type.startswith("image/"):
+            return [head, Image(data=piece.data, format=piece.media_type.removeprefix("image/"))]
+        try:
+            text = _pdf_text(piece.data) if piece.media_type == "application/pdf" else piece.data.decode("utf-8", "replace")
+        except Exception as exc:  # PDF abîmé ou chiffré : on le dit plutôt que d'échouer
+            return [f"{head}\nTexte illisible ({exc}). Demande à l'humain de le joindre dans un autre format."]
+        if not text.strip():
+            text = "(aucun texte extractible : PDF scanné ? Demande une capture d'écran à l'humain.)"
+        if len(text) > TEXT_LIMIT:
+            text = text[:TEXT_LIMIT] + f"\n\n[… tronqué : {len(text) - TEXT_LIMIT} caractères de plus]"
+        return [f"{head}\n\n{text}"]

@@ -412,3 +412,20 @@ button.link:active:not(:disabled) { transform: none; opacity: .7; }
   .request { padding: 14px 12px; }
   .request-form .buttons .primary { flex: 1; min-height: 48px; }
 }
+
+/* Pièces jointes des commentaires : à joindre (fichiers choisis) ou déjà envoyées (liens). */
+.attach-box { display: grid; gap: 6px; justify-items: start; min-width: 0; }
+.attach-add { gap: 6px; }
+.attach-add svg { flex: none; }
+.attach-error { color: var(--danger); font-size: .875rem; }
+.attach-list { display: grid; gap: 6px; width: 100%; max-width: 70ch; }
+.attach-list.sent { margin-top: 10px; }
+.attach-list li, .attach-list a { display: flex; align-items: center; gap: 10px; min-width: 0; }
+.attach-list li { padding: 6px 6px 6px 8px; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); }
+.attach-list a { flex: 1; min-height: 44px; color: inherit; text-decoration: none; }
+.attach-list a:hover .attach-name { text-decoration: underline; }
+.attach-list img { flex: none; width: 44px; height: 44px; object-fit: cover; border-radius: 6px; }
+.attach-list li > svg, .attach-list a > svg { flex: none; margin: 0 12px; color: var(--muted); }
+.attach-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9375rem; }
+.attach-name small { display: block; color: var(--muted); font-size: .8125rem; }
+.attach-list .icon { min-height: 44px; border: 0; background: none; color: var(--muted); }

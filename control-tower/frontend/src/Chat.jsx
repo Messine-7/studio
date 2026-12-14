@@ -2,30 +2,10 @@
 import { useEffect, useRef, useState } from "react";
 import { ArrowUp, Eraser, ImagePlus, X } from "lucide-react";
 import { Alert, Rich } from "./components.jsx";
-import { api, post, streamChat } from "./lib.js";
+import { api, post, shrink, streamChat } from "./lib.js";
 
 const PHONE = window.matchMedia("(max-width: 760px)");
 const MAX_IMAGES = 4;
-// Côté le plus long envoyé à Claude : au-delà, l'API réduit l'image de toute façon.
-const MAX_SIDE = 1568;
-
-// Photo de l'iPhone ou capture : réduite et convertie en JPEG avant l'envoi (quelques centaines de Ko).
-async function shrink(file) {
-  const bitmap = await createImageBitmap(file).catch(() => null);
-  if (!bitmap) throw new Error(`Image illisible : ${file.name || "sans nom"}`);
-  const scale = Math.min(1, MAX_SIDE / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext("2d");
-  ctx.fillStyle = "#fff"; // fond blanc pour les PNG transparents
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close?.();
-  const url = canvas.toDataURL("image/jpeg", 0.85);
-  return { media_type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
-}
-
 const imageSrc = (image) => `data:${image.media_type};base64,${image.data}`;
 
 // Bulle de l'humain : ses images, puis son texte.

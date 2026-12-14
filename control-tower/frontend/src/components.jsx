@@ -3,6 +3,7 @@ import { useState } from "react";
 import Markdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import { Check, CircleAlert, CircleCheck, CircleX, Clock, FileText, Hourglass, MessageSquare, X } from "lucide-react";
+import { AttachmentList, AttachPicker } from "./Attachments.jsx";
 import { ago, agentName, folder, fullDate, KIND_LABELS, PHASES, post, since } from "./lib.js";
 
 // Texte Markdown écrit par les agents (titres, gras, listes, tableaux).
@@ -150,6 +151,7 @@ const MILESTONE_STATE = {
 
 export function Milestone({ item, projectName, onDecided }) {
   const [comment, setComment] = useState("");
+  const [files, setFiles] = useState([]);
   const [error, setError] = useState("");
   const [busy, setBusy] = useState("");
   const [Icon, label] = MILESTONE_STATE[item.status] || MILESTONE_STATE.en_attente;
@@ -158,7 +160,7 @@ export function Milestone({ item, projectName, onDecided }) {
     setError("");
     setBusy(status);
     try {
-      await post(`/milestones/${item.id}/decision`, { status, comment });
+      await post(`/milestones/${item.id}/decision`, { status, comment, pieces_jointes: files });
       onDecided();
     } catch (e) {
       setError(e.message);
@@ -186,6 +188,7 @@ export function Milestone({ item, projectName, onDecided }) {
             Commentaire pour les agents <span>(facultatif)</span>
             <textarea rows={2} value={comment} onChange={(e) => setComment(e.target.value)} />
           </label>
+          <AttachPicker files={files} setFiles={setFiles} disabled={!!busy} />
           <div className="buttons">
             <button className="primary" disabled={!!busy} onClick={() => decide("valide")}>
               <Check size={18} aria-hidden="true" />{busy === "valide" ? "Validation…" : "Valider"}
@@ -197,7 +200,10 @@ export function Milestone({ item, projectName, onDecided }) {
           {error && <Alert>{error}</Alert>}
         </div>
       ) : (
-        <p className="meta">Le {fullDate(item.decided_at)}{item.decision_comment && ` : « ${item.decision_comment} »`}</p>
+        <>
+          <p className="meta">Le {fullDate(item.decided_at)}{item.decision_comment && ` : « ${item.decision_comment} »`}</p>
+          <AttachmentList items={item.pieces_jointes} />
+        </>
       )}
     </article>
   );
