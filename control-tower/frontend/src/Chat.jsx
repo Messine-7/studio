@@ -1,8 +1,8 @@
 // Fenêtre de chat avec Claude : sur un projet (slug), ou pour en préparer un nouveau (slug vide).
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Eraser, ImagePlus, Square, X } from "lucide-react";
+import { ArrowUp, ClipboardPaste, Eraser, ImagePlus, Square, X } from "lucide-react";
 import { Alert, Rich } from "./components.jsx";
-import { api, MISSION_STATUS, post, shrink, streamChat } from "./lib.js";
+import { api, canReadClipboard, clipboardImages, MISSION_STATUS, pastedFiles, post, shrink, streamChat } from "./lib.js";
 
 const PHONE = window.matchMedia("(max-width: 760px)");
 const MAX_IMAGES = 4;
@@ -99,6 +99,15 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
     try {
       const added = await Promise.all(list.slice(0, room).map((file) => shrink(file)));
       if (alive.current) setPics((p) => [...p, ...added].slice(0, MAX_IMAGES));
+    } catch (e) {
+      if (alive.current) setError(e.message);
+    }
+  }
+
+  async function paste() {
+    setError("");
+    try {
+      await attach(await clipboardImages());
     } catch (e) {
       if (alive.current) setError(e.message);
     }
@@ -317,10 +326,22 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
           onClick={() => picker.current?.click()}
           disabled={busy || pics.length >= MAX_IMAGES || !thread?.configured}
           aria-label="Joindre une image"
-          title="Joindre une image"
+          title="Joindre une image (ou Ctrl+V dans le message)"
         >
           <ImagePlus size={20} aria-hidden="true" />
         </button>
+        {PHONE.matches && canReadClipboard && (
+          <button
+            type="button"
+            className="icon attach"
+            onClick={paste}
+            disabled={busy || pics.length >= MAX_IMAGES || !thread?.configured}
+            aria-label="Coller une image"
+            title="Coller une image"
+          >
+            <ClipboardPaste size={20} aria-hidden="true" />
+          </button>
+        )}
         <textarea
           ref={field}
           rows={1}
@@ -332,7 +353,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
           onChange={(e) => setDraft(e.target.value)}
           onPaste={(e) => {
             // Capture d'écran collée (ordinateur) : jointe comme image.
-            const files = [...e.clipboardData.files].filter((f) => f.type.startsWith("image/"));
+            const files = pastedFiles(e).filter((f) => f.type.startsWith("image/"));
             if (files.length) { e.preventDefault(); attach(files); }
           }}
           onKeyDown={(e) => {

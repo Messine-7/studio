@@ -1,8 +1,8 @@
 // Pièces jointes des commentaires de l'humain (décision sur un jalon, réponse à une demande,
 // observation sur une fonctionnalité). Les agents les lisent avec l'outil MCP lire_piece_jointe.
-import { useRef, useState } from "react";
-import { FileText, Paperclip, X } from "lucide-react";
-import { shrink } from "./lib.js";
+import { useEffect, useRef, useState } from "react";
+import { ClipboardPaste, FileText, Paperclip, X } from "lucide-react";
+import { canReadClipboard, clipboardImages, pastedFiles, shrink } from "./lib.js";
 
 const MAX_FILES = 5;
 const MAX_BYTES = 10 * 1024 * 1024;
@@ -44,10 +44,12 @@ async function prepare(file) {
   return { nom: file.name, media_type, data: await readBase64(file), taille: file.size };
 }
 
-// Bouton « Joindre un fichier » et liste des fichiers prêts à partir avec le commentaire.
+// Boutons « Joindre un fichier » et « Coller une image », et liste des fichiers prêts à partir avec le commentaire.
 // `files` / `setFiles` : état tenu par le parent, qui les envoie dans `pieces_jointes`.
+// Un Ctrl+V dans le formulaire qui contient ce bloc (champ de commentaire compris) joint aussi l'image.
 export function AttachPicker({ files, setFiles, disabled, already = 0 }) {
   const input = useRef(null);
+  const box = useRef(null);
   const [error, setError] = useState("");
   const [reading, setReading] = useState(false);
   const room = MAX_FILES - already - files.length;
@@ -69,8 +71,29 @@ export function AttachPicker({ files, setFiles, disabled, already = 0 }) {
     setReading(false);
   }
 
+  useEffect(() => {
+    const form = box.current.parentElement;
+    const onPaste = (e) => {
+      const pasted = pastedFiles(e);
+      if (!pasted.length) return;
+      e.preventDefault();
+      if (!disabled && !reading) add(pasted);
+    };
+    form.addEventListener("paste", onPaste);
+    return () => form.removeEventListener("paste", onPaste);
+  });
+
+  async function paste() {
+    setError("");
+    try {
+      await add(await clipboardImages());
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
   return (
-    <div className="attach-box">
+    <div className="attach-box" ref={box}>
       {files.length > 0 && (
         <ul className="attach-list" aria-label="Fichiers à joindre">
           {files.map((f, i) => (
@@ -87,9 +110,16 @@ export function AttachPicker({ files, setFiles, disabled, already = 0 }) {
         </ul>
       )}
       <input ref={input} type="file" accept={ACCEPT} multiple hidden onChange={(e) => { add(e.target.files); e.target.value = ""; }} />
-      <button type="button" className="link attach-add" disabled={disabled || reading || room <= 0} onClick={() => input.current?.click()}>
-        <Paperclip size={16} aria-hidden="true" />{reading ? "Préparation…" : "Joindre un fichier"}
-      </button>
+      <div className="attach-actions">
+        <button type="button" className="link attach-add" disabled={disabled || reading || room <= 0} onClick={() => input.current?.click()}>
+          <Paperclip size={16} aria-hidden="true" />{reading ? "Préparation…" : "Joindre un fichier"}
+        </button>
+        {canReadClipboard && (
+          <button type="button" className="link attach-add" disabled={disabled || reading || room <= 0} onClick={paste}>
+            <ClipboardPaste size={16} aria-hidden="true" />Coller une image
+          </button>
+        )}
+      </div>
       {error && <p className="attach-error" role="alert">{error}</p>}
     </div>
   );

@@ -212,6 +212,7 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
 .chat-pics li { position: relative; flex: none; }
 .chat-pics img { display: block; width: 64px; height: 64px; object-fit: cover; border-radius: 8px; border: 1px solid var(--line); }
 .chat-pics button { position: absolute; top: -6px; right: -6px; width: 28px; height: 28px; min-height: 0; padding: 0; border-radius: 50%; background: var(--surface); }
+.attach-actions { display: flex; flex-wrap: wrap; column-gap: 20px; }
 .chat-form .attach { border-color: transparent; background: none; }
 /* Markdown des agents : réponses du chat, résumés de jalons. */
 .md { overflow-wrap: anywhere; word-break: break-word; line-height: 1.55; }

@@ -130,6 +130,30 @@ export function ago(iso) {
   return d.toLocaleDateString("fr-FR", { day: "numeric", month: "short" });
 }
 
+// Fichiers collés (Ctrl+V). Si le presse-papiers contient aussi du texte (Word, Excel), c'est le texte qu'on colle.
+export function pastedFiles(event) {
+  const data = event.clipboardData;
+  return data && !data.types.includes("text/plain") ? [...data.files] : [];
+}
+
+// Bouton « Coller » : indispensable sur iPhone, où un champ de texte n'accepte pas une image collée.
+export const canReadClipboard = !!navigator.clipboard?.read;
+export async function clipboardImages() {
+  let items;
+  try {
+    items = await navigator.clipboard.read();
+  } catch {
+    throw new Error("Le navigateur n'a pas donné accès au presse-papiers. Réessaie en autorisant le collage.");
+  }
+  const files = [];
+  for (const item of items) {
+    const type = item.types.find((t) => t.startsWith("image/"));
+    if (type) files.push(new File([await item.getType(type)], "image-collee", { type }));
+  }
+  if (!files.length) throw new Error("Aucune image à coller : copie d'abord une image ou une capture.");
+  return files;
+}
+
 // Photo de l'iPhone ou capture : réduite et convertie en JPEG avant l'envoi (quelques centaines de Ko).
 // 1568 px : au-delà, l'API de Claude réduit l'image de toute façon.
 export async function shrink(file, maxSide = 1568) {
