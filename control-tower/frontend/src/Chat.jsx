@@ -1,8 +1,8 @@
 // Fenêtre de chat avec Claude : sur un projet (slug), ou pour en préparer un nouveau (slug vide).
 import { useEffect, useRef, useState } from "react";
-import { ArrowUp, Eraser, ImagePlus, X } from "lucide-react";
+import { ArrowUp, Eraser, ImagePlus, Square, X } from "lucide-react";
 import { Alert, Rich } from "./components.jsx";
-import { api, post, shrink, streamChat } from "./lib.js";
+import { api, MISSION_STATUS, post, shrink, streamChat } from "./lib.js";
 
 const PHONE = window.matchMedia("(max-width: 760px)");
 const MAX_IMAGES = 4;
@@ -25,6 +25,26 @@ function Mine({ text, images }) {
 // Réponse de Claude, rendue en Markdown.
 function Answer({ text }) {
   return <Rich text={text} className="answer" />;
+}
+
+const isActive = (mission) => mission?.status === "en_file" || mission?.status === "en_cours";
+
+// Travail lancé par une réponse : son état en direct, puis son compte rendu.
+function Work({ mission, onStop }) {
+  const active = isActive(mission);
+  return (
+    <div className="chat-work" role="group" aria-label={`Mission n° ${mission.id}`}>
+      <div className="chat-work-head">
+        <strong>Mission n° {mission.id}</strong>
+        <span className={`tag ${mission.status}`}>{active && mission.cancel_requested ? "Arrêt demandé" : MISSION_STATUS[mission.status] || mission.status}</span>
+      </div>
+      {active && <p className="clip">{mission.activity || "En attente de l'exécutant du PC fixe…"}</p>}
+      {!active && mission.result && <Rich text={mission.result} />}
+      {active && !mission.cancel_requested && (
+        <button className="danger" onClick={() => onStop(mission.id)}><Square size={16} aria-hidden="true" />Arrêter</button>
+      )}
+    </div>
+  );
 }
 
 function Proposal({ proposal, onCreated }) {
@@ -62,6 +82,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
   const log = useRef(null);
   const field = useRef(null);
   const alive = useRef(true);
+  const sending = useRef(false);
   const [thread, setThread] = useState(null); // { configured, busy, messages }
   const [live, setLive] = useState(null); // réponse en cours : { question, text }
   const [draft, setDraft] = useState("");
@@ -76,7 +97,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
     if (room <= 0) return setError(`${MAX_IMAGES} images au plus par message.`);
     setError(list.length > room ? `${MAX_IMAGES} images au plus par message : les suivantes sont ignorées.` : "");
     try {
-      const added = await Promise.all(list.slice(0, room).map(shrink));
+      const added = await Promise.all(list.slice(0, room).map((file) => shrink(file)));
       if (alive.current) setPics((p) => [...p, ...added].slice(0, MAX_IMAGES));
     } catch (e) {
       if (alive.current) setError(e.message);
@@ -130,6 +151,32 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
     return () => clearInterval(timer);
   }, [waiting]);
 
+  // Mission lancée depuis le fil : on suit son avancement jusqu'au compte rendu.
+  const working = !live && !waiting && !!thread?.messages.some((m) => isActive(m.mission));
+  useEffect(() => {
+    if (!working) return;
+    const timer = setInterval(async () => {
+      if (document.visibilityState !== "visible") return;
+      try {
+        const data = await api(`/chat?project=${encodeURIComponent(slug)}`);
+        if (alive.current && !sending.current) setThread(data);
+      } catch {
+        /* la tour ne répond pas : on réessaie au prochain passage */
+      }
+    }, 5000);
+    return () => clearInterval(timer);
+  }, [working]);
+
+  async function stop(id) {
+    if (!window.confirm("Arrêter ce travail ?")) return;
+    try {
+      await post(`/missions/${id}/cancel`, {});
+      await load();
+    } catch (e) {
+      setError(e.message);
+    }
+  }
+
   const follow = useRef(true);
   useEffect(() => {
     if (follow.current && log.current) log.current.scrollTop = log.current.scrollHeight;
@@ -143,6 +190,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
     const images = pics;
     if ((!question && !images.length) || busy || !thread?.configured) return;
     follow.current = true;
+    sending.current = true;
     setDraft("");
     setPics([]);
     setError("");
@@ -174,6 +222,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
         setError(e.message);
       }
     }
+    sending.current = false;
     if (alive.current) {
       setLive(null);
       field.current?.focus();
@@ -192,7 +241,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
 
   const last = messages[messages.length - 1];
   const intro = slug
-    ? "Pose une question sur ce projet : son avancement, une idée, un choix à faire. Claude connaît ses jalons, fonctionnalités, bugs, livrables et décisions."
+    ? "Pose une question ou demande une modification : Claude la réalise directement dans le projet, sur le PC fixe, et son compte rendu arrive ici."
     : "Décris ton idée, même floue. Claude t'aide à la préciser, puis te propose un projet à créer.";
 
   return (
@@ -230,7 +279,12 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
           </div>
         )}
         {thread?.configured && !messages.length && !live && <p className="quiet">{intro}</p>}
-        {messages.map((m) => (m.role === "user" ? <Mine key={m.id} text={m.content} images={m.images} /> : <Answer key={m.id} text={m.content} />))}
+        {messages.map((m) => (m.role === "user" ? <Mine key={m.id} text={m.content} images={m.images} /> : (
+          <div key={m.id} className="chat-reply">
+            <Answer text={m.content} />
+            {m.mission && <Work mission={m.mission} onStop={stop} />}
+          </div>
+        )))}
         {!slug && !busy && last?.proposal && <Proposal key={last.id} proposal={last.proposal} onCreated={onCreated} />}
         {live && <Mine text={live.question} images={live.images} />}
         {live?.text && <Answer text={live.text} />}
@@ -272,7 +326,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
           rows={1}
           maxLength={20000}
           aria-label="Message pour Claude"
-          placeholder={slug ? "Ta question sur le projet" : "Ton idée de projet"}
+          placeholder={slug ? "Ta question ou ta demande" : "Ton idée de projet"}
           value={draft}
           disabled={!!thread && !thread.configured}
           onChange={(e) => setDraft(e.target.value)}

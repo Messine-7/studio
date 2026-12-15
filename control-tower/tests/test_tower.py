@@ -276,6 +276,71 @@ def test_chat_nouveau_projet(client, claude):
     assert client.post("/api/chat/project", json=body, headers=ADMIN).status_code == 422
 
 
+def test_demande_dans_le_chat_lance_une_mission(client, claude, monkeypatch):
+    """L'humain demande une modification : elle part en mission, sans rien copier dans Claude Code."""
+    monkeypatch.setattr(chat.settings, "runner_token", "runner-test")
+    runner = {"X-Runner-Token": "runner-test"}
+    tool("creer_projet", nom="ArchivizAI", chemin_local=r"D:\\DATA\\archi")
+    claude(text="Je passe le bouton en bleu.\n<mission>Mettre le bouton d'accueil en bleu.</mission>")
+    body = {"project": "archivizai", "message": "Passe ce bouton en bleu", "images": [{"media_type": "image/png", "data": PNG}]}
+    r = client.post("/api/chat", json=body, headers=ADMIN)
+    events = [json.loads(line) for line in r.text.splitlines()]
+    affiche = "".join(e["text"] for e in events if e["type"] == "text")
+    assert affiche.strip() == "Je passe le bouton en bleu."
+    reponse = events[-1]["message"]
+    assert reponse["content"] == "Je passe le bouton en bleu." and reponse["mission"]["status"] == "en_file"
+
+    # L'exécutant reçoit la consigne, les mots de l'humain et l'image.
+    prise = client.post("/api/runner/claim", json={"host": "pc"}, headers=runner).json()["mission"]
+    assert prise["id"] == reponse["mission"]["id"] and prise["profile"] == "code"
+    assert "Mettre le bouton d'accueil en bleu." in prise["system"] and "Passe ce bouton en bleu" in prise["system"]
+    piece = int(prise["system"].rsplit(" : ", 1)[1])
+    assert client.get(f"/api/pieces-jointes/{piece}").headers["content-type"] == "image/png"
+
+    # Une deuxième demande attend derrière la première, sans reprendre l'image déjà transmise.
+    claude(text="Je m'occupe aussi du titre.<mission>Agrandir le titre.</mission>")
+    suite = send(client, "Et agrandis le titre", "archivizai")[-1]["message"]
+    assert suite["mission"]["status"] == "en_file"
+    consigne = client.get("/api/missions?limit=1").json()[0]["instructions"]
+    assert "Agrandir le titre." in consigne and "lire_piece_jointe" not in consigne
+
+    # Le compte rendu revient dans le fil, et Claude le connaît au message suivant.
+    client.post(f"/api/missions/{prise['id']}/finish", json={"status": "terminee", "result": "Bouton bleu poussé."}, headers=runner)
+    assert thread(client, "archivizai")["messages"][1]["mission"]["result"] == "Bouton bleu poussé."
+    fake = claude(text="C'est fait.")
+    assert send(client, "Alors ?", "archivizai")[-1]["message"]["mission"] is None
+    assert "Bouton bleu poussé." in fake.calls[0]["messages"][2]["content"]
+
+
+def test_image_vide_deja_enregistree_ne_bloque_pas_la_mission(client, claude, monkeypatch):
+    """Le fil peut contenir des images vides envoyées par l'ancienne interface."""
+    from app import models
+    from app.db import SessionLocal
+
+    monkeypatch.setattr(chat.settings, "runner_token", "runner-test")
+    projet = tool("creer_projet", nom="ArchivizAI", chemin_local=r"D:\DATA\archi")
+    assert projet
+    with SessionLocal() as db:
+        vide = [{"media_type": "image/jpeg", "data": ""}]
+        db.add(models.ChatMessage(project_id=1, role="user", content="Ça dépasse", images=vide))
+        db.commit()
+    fake = claude(text="Je corrige.<mission>Corriger le haut.</mission>")
+    assert send(client, "Vas-y", "archivizai")[-1]["message"]["mission"]["status"] == "en_file"
+    assert fake.calls[0]["messages"][0]["content"].endswith("Ça dépasse")  # du texte, sans bloc image vide
+
+
+def test_chat_dit_quand_la_mission_ne_part_pas(client, claude, monkeypatch):
+    monkeypatch.setattr(chat.settings, "runner_token", "runner-test")
+    tool("creer_projet", nom="Sans dossier")
+    claude(text="Je corrige.<mission>Corriger.</mission>")
+    reponse = send(client, "Corrige", "sans-dossier")[-1]["message"]
+    assert reponse["mission"] is None and "n'a pas pu être lancé" in reponse["content"]
+    # Réponse coupée au milieu de la consigne : rien ne part.
+    claude(text="Je corrige.<mission>Corriger la moi")
+    assert "incomplète" in send(client, "Corrige", "sans-dossier")[-1]["message"]["content"]
+    assert client.get("/api/missions").json() == []
+
+
 @pytest.mark.parametrize("panne", [{"error": RuntimeError("coupure")}, {"stop_reason": "refusal"}])
 def test_chat_echec_ne_laisse_pas_de_message(client, claude, panne):
     claude(**panne)
@@ -350,7 +415,7 @@ def test_chat_avec_image(client, claude):
     assert thread(client, "archivizai")["messages"][0]["images"][0]["media_type"] == "image/png"
 
     # Format refusé, base64 invalide, message vide : rien n'est enregistré.
-    for images in ([{"media_type": "image/heic", "data": png}], [{"media_type": "image/png", "data": "pas-du-base64"}], []):
+    for images in ([{"media_type": "image/heic", "data": png}], [{"media_type": "image/png", "data": "pas-du-base64"}], [{"media_type": "image/jpeg", "data": ""}], []):
         body = {"project": "archivizai", "message": "", "images": images}
         assert client.post("/api/chat", json=body, headers=ADMIN).status_code == 422
     assert len(thread(client, "archivizai")["messages"]) == 2

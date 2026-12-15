@@ -4,6 +4,7 @@ Petit programme qui tourne sur le PC fixe, **côté Windows**, là où Claude Co
 
 Les missions viennent :
 - du bouton **Lancer une mission** d'un projet, dans la tour ;
+- du **chat d'un projet**, quand tu y demandes une modification ;
 - **automatiquement** après chaque décision sur un jalon : une mission « Reprendre » relance le directeur, qui tient compte de ta décision et de ton commentaire.
 
 Il fait aussi **répondre Claude au chat de la tour**, en parallèle des missions : il attend les questions en continu, lance `claude -p` sans outils, sans MCP ni plugins, depuis un dossier vide et sans garder la session, puis renvoie la réponse au fil de l'eau. C'est ton abonnement qui est utilisé, pas une clé API. Si l'exécutant est arrêté, le chat le dit. Réglages facultatifs dans `config.json` : `chat_model` (`opus` par défaut), `chat_effort` (`medium`) et `chat_max_seconds` (540).

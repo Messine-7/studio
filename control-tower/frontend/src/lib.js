@@ -145,5 +145,6 @@ export async function shrink(file, maxSide = 1568) {
   ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
   bitmap.close?.();
   const url = canvas.toDataURL("image/jpeg", 0.85);
+  if (!url.startsWith("data:image/jpeg")) throw new Error(`Image impossible à convertir : ${file.name || "sans nom"}`);
   return { media_type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
 }

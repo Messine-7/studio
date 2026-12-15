@@ -195,7 +195,11 @@ class ChatMessage(Base):
     proposal: Mapped[dict | None] = mapped_column(JSON(none_as_null=True), nullable=True)
     # Images jointes par l'humain : [{"media_type": "image/jpeg", "data": base64}], réduites par l'interface.
     images: Mapped[list | None] = mapped_column(JSON(none_as_null=True), nullable=True)
+    # Mission lancée par cette réponse de Claude, à la demande de l'humain.
+    mission_id: Mapped[int | None] = mapped_column(ForeignKey("missions.id"), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
+
+    mission: Mapped["Mission | None"] = relationship()
 
 
 class AgentRun(Base):

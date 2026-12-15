@@ -57,7 +57,9 @@ def create(
     profile: str = "",
     created_by: str = "humain",
     reason: str = "",
+    queue: bool = False,
 ) -> m.Mission:
+    """`queue` : accepte d'attendre derrière la mission déjà active du projet (demandes du chat)."""
     project = s.get_project(db, slug)
     s._check(kind, list(KINDS), "kind")
     profile = profile or DEFAULT_PROFILE[kind]
@@ -66,7 +68,7 @@ def create(
         raise s.Invalid("Indique d'abord le dossier du projet sur le PC fixe : l'exécutant doit savoir où lancer Claude.")
     if kind == "libre" and not instructions.strip():
         raise s.Invalid("Une mission libre a besoin d'instructions.")
-    if _active_for(db, project.id):
+    if not queue and _active_for(db, project.id):
         raise s.Invalid("Une mission est déjà en file ou en cours sur ce projet : attends qu'elle finisse ou annule-la.")
     mission = m.Mission(
         project_id=project.id,

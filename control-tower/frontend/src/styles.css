@@ -197,6 +197,11 @@ textarea { resize: vertical; display: block; margin-top: 6px; }
 .chat-log:focus-visible { outline-offset: -2px; }
 .chat-log > * { flex: none; }
 .chat-log .alert { margin: 0; }
+/* Travail lancé depuis le chat, sous la réponse de Claude. */
+.chat-reply { display: grid; grid-template-columns: minmax(0, 1fr); gap: 12px; }
+.chat-work { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; padding: 14px 16px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); overflow-wrap: anywhere; }
+.chat-work-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.chat-work > button { justify-self: start; }
 .mine { align-self: flex-end; max-width: 85%; padding: 10px 14px; border-radius: 12px; background: var(--soft); white-space: pre-wrap; overflow-wrap: anywhere; }
 .mine-images { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
 .mine-images img { display: block; max-width: 100%; max-height: 240px; border-radius: 8px; object-fit: contain; }

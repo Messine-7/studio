@@ -24,7 +24,7 @@ export function MissionRow({ mission, projectName, onCancel, busy }) {
         <strong>{mission.label}</strong>
         {projectName && <p className="meta"><a href={`#/projet/${mission.project_slug}`}>{projectName}</a></p>}
         <p className="meta">
-          {mission.created_by === "auto" ? mission.reason || "Lancée automatiquement" : "Lancée par toi"}
+          {mission.reason || (mission.created_by === "auto" ? "Lancée automatiquement" : "Lancée par toi")}
           {" · "}
           <Ago iso={mission.created_at} />
           {mission.status === "en_cours" && mission.started_at && ` · depuis ${since(mission.started_at)}`}
