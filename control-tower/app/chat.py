@@ -2,10 +2,17 @@
 
 Claude discute et propose ; il n'écrit rien dans la tour. La création d'un projet
 passe par un bouton de l'interface, et aucun jalon ne se décide ici.
+
+Deux façons de joindre Claude :
+- abonnement (par défaut) : l'exécutant du PC fixe (runner/) lance Claude Code, connecté à
+  l'abonnement Claude de l'humain, sans outils ; la tour lui passe le fil et relaie sa réponse ;
+- API : si TOWER_ANTHROPIC_API_KEY est définie, la tour appelle l'API Claude (facturée à l'usage).
 """
 
 import asyncio
 import base64
+import re
+import uuid
 import binascii
 import json
 import logging
@@ -105,7 +112,8 @@ def _check_free(project_id: int | None) -> None:
 def read(db: Session, slug: str) -> dict[str, Any]:
     project_id = _project_id(db, slug)
     return {
-        "configured": bool(settings.anthropic_api_key),
+        "configured": bool(mode()),
+        "mode": mode(),
         "busy": project_id in _en_cours,
         "messages": [s.to_dict(x) for x in _messages(db, project_id)],
     }
@@ -140,6 +148,13 @@ def system_prompt(db: Session, slug: str) -> str:
         contexte = NOUVEAU + "\n\nProjets existants :"
         data = [{k: getattr(p, k) for k in ("name", "slug", "phase", "description")} for p in s.list_projects(db)]
     return f"{COMMUN}\n\n{contexte}\n<donnees_tour>\n{json.dumps(data, ensure_ascii=False)}\n</donnees_tour>"
+
+
+def mode() -> str:
+    """api si une clé API est définie, abonnement si l'exécutant peut répondre, sinon vide."""
+    if settings.anthropic_api_key:
+        return "api"
+    return "abonnement" if settings.runner_token else ""
 
 
 def check_images(images: list[dict] | None) -> list[dict]:
@@ -200,13 +215,21 @@ def start(db: Session, slug: str, text: str, images: list[dict] | None = None) -
 
     La réponse va ainsi au bout et reste enregistrée même si l'iPhone se met en veille.
     """
-    if not settings.anthropic_api_key:
-        raise s.Invalid("Le chat n'est pas configuré : ajoute TOWER_ANTHROPIC_API_KEY dans control-tower/.env.")
+    if not mode():
+        raise s.Invalid("Le chat n'est pas configuré : il passe par l'exécutant du PC fixe (TOWER_RUNNER_TOKEN dans control-tower/.env).")
     images = check_images(images)
     if not text.strip() and not images:
         raise s.Invalid("Écris un message ou joins une image avant d'envoyer")
     project_id = _project_id(db, slug)
     _check_free(project_id)
+    if mode() == "abonnement":
+        from . import missions
+
+        if not missions.runner_state(db)["online"]:
+            raise s.Invalid(
+                "L'exécutant du PC fixe est arrêté : c'est lui qui fait répondre Claude avec ton abonnement. "
+                "Lance runner\\start-runner.cmd sur le PC fixe."
+            )
     question = m.ChatMessage(project_id=project_id, role="user", content=text.strip(), images=images or None)
     db.add(question)
     db.commit()
@@ -214,7 +237,11 @@ def start(db: Session, slug: str, text: str, images: list[dict] | None = None) -
 
     queue: asyncio.Queue = asyncio.Queue()
     _en_cours.add(project_id)
-    task = asyncio.create_task(_answer(queue, project_id, question.id, system, history))
+    if mode() == "abonnement":
+        job = Job(queue, project_id, question.id, system + (PROPOSITION_TEXTE if project_id is None else ""), history)
+        task = asyncio.create_task(job.run())
+    else:
+        task = asyncio.create_task(_answer(queue, project_id, question.id, system, history))
     _taches.add(task)
     task.add_done_callback(_taches.discard)
     return queue
@@ -252,14 +279,8 @@ async def _answer(queue: asyncio.Queue, project_id: int | None, question_id: int
                 text = text or "Voici ce que je te propose."
             if final.stop_reason == "max_tokens":
                 text += "\n\n(Réponse coupée : elle était trop longue.)"
-            if text:
-                with SessionLocal() as db:
-                    row = m.ChatMessage(project_id=project_id, role="assistant", content=text, proposal=proposal)
-                    db.add(row)
-                    db.commit()
-                    queue.put_nowait({"type": "done", "message": s.to_dict(row)})
-                saved = True
-            else:
+            saved = _save(queue, project_id, text, proposal)
+            if not saved:
                 error = "Claude n'a rien répondu. Réessaie."
     except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
         error = "Clé API Claude refusée : vérifie TOWER_ANTHROPIC_API_KEY dans control-tower/.env."
@@ -274,17 +295,179 @@ async def _answer(queue: asyncio.Queue, project_id: int | None, question_id: int
         log.exception("Échec de la réponse du chat")
         error = "La réponse a échoué. Réessaie."
     finally:
+        _close(queue, project_id, question_id, saved, error)
+
+
+def _save(queue: asyncio.Queue, project_id: int | None, text: str, proposal: dict | None) -> bool:
+    """Enregistre la réponse de Claude et l'envoie à l'interface ; False si elle est vide."""
+    if not text:
+        return False
+    with SessionLocal() as db:
+        row = m.ChatMessage(project_id=project_id, role="assistant", content=text, proposal=proposal)
+        db.add(row)
+        db.commit()
+        queue.put_nowait({"type": "done", "message": s.to_dict(row)})
+    return True
+
+
+def _close(queue: asyncio.Queue, project_id: int | None, question_id: int, saved: bool, error: str) -> None:
+    try:
+        if not saved:
+            # L'interface remet la question dans le champ : on ne la garde pas en double.
+            with SessionLocal() as db:
+                db.execute(delete(m.ChatMessage).where(m.ChatMessage.id == question_id))
+                db.commit()
+    finally:
+        _en_cours.discard(project_id)
+        if error:
+            queue.put_nowait({"type": "error", "detail": error})
+        queue.put_nowait(None)
+
+
+# --- Abonnement : l'exécutant du PC fixe fait répondre Claude Code ------------------------
+
+# Sans outils côté Claude Code, la proposition de projet passe par une balise dans le texte.
+PROPOSITION_TEXTE = """
+
+Ici, l'outil proposer_projet n'existe pas. Pour proposer le projet, termine ta réponse par une balise \
+<proposition>{"nom": "...", "description": "...", "resume": "..."}</proposition> contenant un JSON valide \
+(nom court ; description en une phrase ; resume = cadrage pour les agents en 5 à 10 lignes : problème, cible, \
+valeur, première version, points encore incertains). N'écris rien après la balise et ne la mentionne pas."""
+BALISE = "<proposition"
+# L'exécutant doit prendre la question vite (il écoute en continu), puis répondre dans ce délai.
+CLAIM_TIMEOUT = 45
+ANSWER_TIMEOUT = 600
+
+_a_prendre: asyncio.Queue | None = None  # créée dans la boucle d'événements de l'application
+_jobs: dict[str, "Job"] = {}
+
+
+def _pending() -> asyncio.Queue:
+    global _a_prendre
+    if _a_prendre is None:
+        _a_prendre = asyncio.Queue()
+    return _a_prendre
+
+
+def split_proposal(text: str) -> tuple[str, dict | None]:
+    """Sépare le texte affiché de la balise <proposition> (JSON) écrite par Claude."""
+    found = re.search(r"<proposition>\s*(\{.*?\})\s*</proposition>", text, re.S)
+    if not found:
+        return text.split(BALISE)[0].strip(), None
+    try:
+        data = json.loads(found.group(1))
+    except ValueError:
+        return text[: found.start()].strip(), None
+    proposal = {k: str(data.get(k, "")) for k in ("nom", "description", "resume")}
+    return text[: found.start()].strip(), proposal
+
+
+def prompt_blocks(history: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    """Le fil, au format de l'API, devient un seul message pour Claude Code (claude -p ne joue qu'un tour)."""
+    blocks: list[dict[str, Any]] = [{"type": "text", "text": "Voici la conversation jusqu'ici. Réponds au dernier message de l'humain."}]
+    for item in history:
+        who = "Humain" if item["role"] == "user" else "Toi (Claude)"
+        content = item["content"]
+        if isinstance(content, str):
+            blocks.append({"type": "text", "text": f"### {who}\n{content}"})
+            continue
+        blocks.append({"type": "text", "text": f"### {who}"})
+        blocks.extend(content)
+    return blocks
+
+
+class Job:
+    """Une réponse demandée à l'exécutant : il la prend, envoie le texte au fil de l'eau, puis la termine."""
+
+    def __init__(self, queue: asyncio.Queue, project_id: int | None, question_id: int, system: str, history: list):
+        self.id = uuid.uuid4().hex
+        self.queue, self.project_id, self.question_id = queue, project_id, question_id
+        self.system, self.blocks = system, prompt_blocks(history)
+        self.claimed = asyncio.Event()
+        self.done = asyncio.Event()
+        self.text, self.sent = "", 0
+        self.result: tuple[str, str] = ("", "")  # (texte final, erreur)
+
+    def payload(self) -> dict[str, Any]:
+        return {"id": self.id, "system": self.system, "content": self.blocks}
+
+    def add_text(self, delta: str) -> None:
+        """Relaie le texte à l'interface, sans jamais montrer la balise de proposition."""
+        self.text += delta
+        cut = self.text.find(BALISE)
+        if cut < 0:
+            # Garde en réserve un début possible de balise coupé entre deux envois.
+            cut = len(self.text)
+            for n in range(len(BALISE) - 1, 0, -1):
+                if self.text.endswith(BALISE[:n]):
+                    cut -= n
+                    break
+        if cut > self.sent:
+            self.queue.put_nowait({"type": "text", "text": self.text[self.sent:cut]})
+            self.sent = cut
+
+    async def run(self) -> None:
+        _jobs[self.id] = self
+        saved, error = False, ""
         try:
-            if not saved:
-                # L'interface remet la question dans le champ : on ne la garde pas en double.
-                with SessionLocal() as db:
-                    db.execute(delete(m.ChatMessage).where(m.ChatMessage.id == question_id))
-                    db.commit()
-        finally:
-            _en_cours.discard(project_id)
+            await _pending().put(self)
+            try:
+                await asyncio.wait_for(self.claimed.wait(), CLAIM_TIMEOUT)
+            except TimeoutError:
+                error = "L'exécutant du PC fixe n'a pas pris la question. Vérifie qu'il tourne (runner\\start-runner.cmd)."
+                return
+            try:
+                await asyncio.wait_for(self.done.wait(), ANSWER_TIMEOUT)
+            except TimeoutError:
+                error = "Claude n'a pas répondu à temps. Réessaie."
+                return
+            final, error = self.result
             if error:
-                queue.put_nowait({"type": "error", "detail": error})
-            queue.put_nowait(None)
+                return
+            text, proposal = split_proposal(final or self.text)
+            if proposal and not text:
+                text = "Voici ce que je te propose."
+            saved = _save(self.queue, self.project_id, text, proposal)
+            if not saved:
+                error = "Claude n'a rien répondu. Réessaie."
+        except Exception:
+            log.exception("Échec de la réponse du chat (abonnement)")
+            error = "La réponse a échoué. Réessaie."
+        finally:
+            _jobs.pop(self.id, None)
+            _close(self.queue, self.project_id, self.question_id, saved, error)
+
+
+async def runner_claim(wait: float = 25) -> dict[str, Any] | None:
+    """Appelé en continu par l'exécutant : la prochaine question à faire répondre, ou None après `wait` s."""
+    queue = _pending()
+    deadline = asyncio.get_running_loop().time() + wait
+    while (left := deadline - asyncio.get_running_loop().time()) > 0:
+        try:
+            job = await asyncio.wait_for(queue.get(), left)
+        except TimeoutError:
+            return None
+        if job.id in _jobs and not job.claimed.is_set():  # une question abandonnée entre-temps est sautée
+            job.claimed.set()
+            return job.payload()
+    return None
+
+
+def _job(job_id: str) -> Job:
+    job = _jobs.get(job_id)
+    if job is None:
+        raise s.NotFound("Cette réponse n'est plus attendue")
+    return job
+
+
+def runner_text(job_id: str, text: str) -> None:
+    _job(job_id).add_text(text)
+
+
+def runner_finish(job_id: str, text: str = "", error: str = "") -> None:
+    job = _job(job_id)
+    job.result = (text, error)
+    job.done.set()
 
 
 async def events(queue: asyncio.Queue) -> AsyncIterator[str]:

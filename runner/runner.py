@@ -1,4 +1,5 @@
 """Exécutant du studio LOUK : prend les missions de la tour de contrôle et les lance avec Claude Code.
+Il fait aussi répondre Claude au chat de la tour, avec le même abonnement (fil à part, en parallèle).
 
 Tourne sur le PC fixe, côté Windows, là où Claude Code est installé et connecté à ton abonnement.
 Aucune dépendance : Python 3.10+ suffit.
@@ -111,7 +112,7 @@ class Tower:
         self.token = config["runner_token"]
         self.host = socket.gethostname()
 
-    def post(self, path: str, body: dict) -> dict:
+    def post(self, path: str, body: dict, timeout: float = 15) -> dict:
         data = json.dumps(body).encode("utf-8")
         req = urllib.request.Request(
             f"{self.url}/api{path}",
@@ -119,7 +120,7 @@ class Tower:
             method="POST",
             headers={"Content-Type": "application/json", "X-Runner-Token": self.token},
         )
-        with urllib.request.urlopen(req, timeout=15) as res:
+        with urllib.request.urlopen(req, timeout=timeout) as res:
             return json.loads(res.read() or b"{}")
 
     def safe_post(self, path: str, body: dict) -> dict:
@@ -312,6 +313,115 @@ def run_mission(tower: Tower, mission: dict, config: dict) -> None:
     log(f"Mission {mid} : {status}")
 
 
+# --- Chat de la tour : Claude Code sans outils, connecté à l'abonnement ---------------------
+
+CHAT_FLUSH = 0.3  # secondes entre deux envois de texte à la tour
+
+
+def chat_command(claude: str, config: dict, system_file: str) -> list[str] | str:
+    """Claude Code réduit à un interlocuteur : ni outils, ni MCP, ni plugins, ni hooks, ni session gardée.
+    --setting-sources local depuis un dossier vide : les plugins de l'utilisateur ne se chargent pas,
+    et la session n'apparaît pas comme du travail en cours dans la tour."""
+    args = [
+        "-p", "--input-format", "stream-json", "--output-format", "stream-json", "--verbose",
+        "--include-partial-messages", "--system-prompt-file", system_file, "--tools", "",
+        "--strict-mcp-config", "--setting-sources", "local", "--settings", str(Path(system_file).with_suffix(".json")),
+        "--no-session-persistence", "--model", config.get("chat_model", "opus"),
+        "--effort", config.get("chat_effort", "medium"),
+    ]
+    if claude.lower().endswith((".cmd", ".bat")):
+        inner = subprocess.list2cmdline([claude, *args])
+        return f'"{os.environ.get("COMSPEC", "cmd.exe")}" /d /s /c "{inner}"'
+    return [claude, *args]
+
+
+def answer_chat(tower: Tower, job: dict, config: dict) -> None:
+    jid = job["id"]
+    workdir = Path(tempfile.mkdtemp(prefix="louk-chat-"))
+    system_file = workdir.parent / f"{workdir.name}.md"
+    system_file.write_text(job["system"], encoding="utf-8")
+    settings = system_file.with_suffix(".json")
+    settings.write_text('{"disableAllHooks": true}', encoding="utf-8")
+    text, error = "", ""
+    try:
+        proc = subprocess.Popen(
+            chat_command(find_claude(config), config, str(system_file)),
+            cwd=workdir,
+            stdin=subprocess.PIPE,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            errors="replace",
+        )
+        stderr_tail: list[str] = []
+
+        def read_stderr() -> None:
+            for line in proc.stderr:
+                stderr_tail.append(line.rstrip())
+                del stderr_tail[:-10]
+
+        threading.Thread(target=read_stderr, daemon=True).start()
+        message = {"type": "user", "message": {"role": "user", "content": job["content"]}}
+        proc.stdin.write(json.dumps(message, ensure_ascii=False) + "\n")
+        proc.stdin.close()
+        timer = threading.Timer(config.get("chat_max_seconds", 540), kill, [proc])
+        timer.start()
+        buffer, last, result = "", time.time(), None
+        for line in proc.stdout:
+            try:
+                event = json.loads(line)
+            except ValueError:
+                continue
+            if event.get("type") == "stream_event":
+                delta = event.get("event", {}).get("delta", {})
+                if delta.get("type") == "text_delta":
+                    buffer += delta.get("text", "")
+            elif event.get("type") == "result":
+                result = event
+            if buffer and time.time() - last >= CHAT_FLUSH:
+                tower.safe_post(f"/runner/chat/{jid}/text", {"text": buffer})
+                buffer, last = "", time.time()
+        proc.wait()
+        timer.cancel()
+        if buffer:
+            tower.safe_post(f"/runner/chat/{jid}/text", {"text": buffer})
+        if result and not result.get("is_error"):
+            text = str(result.get("result", "")).strip()
+        else:
+            detail = str((result or {}).get("result", "")).strip() or "\n".join(stderr_tail[-3:]) or f"code de sortie {proc.returncode}"
+            error = f"Claude Code s'est arrêté en erreur : {detail[:500]}"
+    except Exception as exc:  # la tour doit toujours avoir une fin
+        error = f"Erreur de l'exécutant : {exc!r}"
+    finally:
+        system_file.unlink(missing_ok=True)
+        settings.unlink(missing_ok=True)
+        shutil.rmtree(workdir, ignore_errors=True)
+    tower.safe_post(f"/runner/chat/{jid}/finish", {"text": text, "error": error})
+    log(f"Chat {jid[:8]} : {'erreur' if error else 'répondu'}")
+
+
+def chat_loop(config: dict) -> None:
+    """Attend les questions du chat (la tour garde la requête ouverte jusqu'à 25 s) et y répond une à une."""
+    tower = Tower(config)
+    while True:
+        try:
+            job = tower.post("/runner/chat/claim", {}, timeout=40).get("chat")
+        except urllib.error.HTTPError as exc:
+            if exc.code == 404:  # tour pas encore à jour : on réessaie plus tard
+                time.sleep(60)
+                continue
+            log(f"Chat : la tour refuse ({exc.code})")
+            time.sleep(config["poll_seconds"])
+            continue
+        except (urllib.error.URLError, OSError, ValueError):
+            time.sleep(config["poll_seconds"])
+            continue
+        if job:
+            # Un fil par réponse : deux conversations peuvent avancer en même temps.
+            threading.Thread(target=answer_chat, args=(tower, job, config), daemon=True).start()
+
+
 def check(config: dict) -> int:
     ok = True
     try:
@@ -345,6 +455,8 @@ def main() -> int:
         return check(config)
     tower = Tower(config)
     log(f"Exécutant démarré sur {tower.host}, tour : {config['tower_url']}")
+    if not args.once:
+        threading.Thread(target=chat_loop, args=(config,), daemon=True).start()
     while True:
         answer = tower.safe_post("/runner/claim", {"host": tower.host})
         mission = answer.get("mission")

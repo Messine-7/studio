@@ -91,6 +91,8 @@ main { width: 100%; max-width: 960px; padding: 40px 48px 64px; }
 .rail { position: sticky; top: 0; height: 100dvh; padding: 28px 14px; background: var(--rail); display: flex; flex-direction: column; gap: 4px; }
 .rail :focus-visible { outline-color: #fff; }
 .brand { display: flex; align-items: center; gap: 12px; padding: 0 12px 28px; color: #fff; text-decoration: none; font-weight: 700; font-size: 1.1875rem; letter-spacing: .04em; line-height: 1.2; }
+/* Même tour blanche que l'icône de l'appli (public/icone.svg), sans son fond noir. */
+.brand-logo { flex: none; display: block; }
 .brand small { display: block; font-size: .8125rem; font-weight: 400; letter-spacing: 0; color: var(--rail-ink); }
 .nav { display: flex; align-items: center; gap: 16px; min-height: 44px; padding: 0 12px; border-radius: 8px; color: var(--rail-ink); text-decoration: none; transition: background-color 150ms ease, color 150ms ease; }
 .nav[aria-current] { background: var(--rail-active); color: #fff; font-weight: 600; }

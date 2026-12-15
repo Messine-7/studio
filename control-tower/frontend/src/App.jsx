@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Server, Settings, TowerControl } from "lucide-react";
+import { Activity, CircleCheck, Inbox, LayoutGrid, MessageCircle, Plus, Server, Settings } from "lucide-react";
 import Chat from "./Chat.jsx";
 import { Alert, Milestone, Projects, Runs, Section, Sessions, Skeleton } from "./components.jsx";
 import ProjectView from "./ProjectView.jsx";
@@ -178,7 +178,7 @@ export default function App() {
     <div className="layout">
       <a className="skip" href="#contenu" onClick={(e) => { e.preventDefault(); document.getElementById("contenu")?.focus(); }}>Aller au contenu</a>
       <nav className="rail" aria-label="Navigation principale">
-        <a className="brand" href="#/"><TowerControl size={28} strokeWidth={1.75} aria-hidden="true" /><span>LOUK<small>Tour de contrôle</small></span></a>
+        <a className="brand" href="#/"><img className="brand-logo" src="logo.svg" alt="" width="36" height="36" /><span>LOUK<small>Tour de contrôle</small></span></a>
         {PAGES.map(([key, label, Icon]) => (
           <a key={key} className="nav" href={`#/${key}`} aria-current={active === key ? "page" : undefined}>
             <span className="nav-icon">

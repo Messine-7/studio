@@ -226,7 +226,7 @@ export default function Chat({ slug = "", name, onClose, onCreated }) {
         {thread && !thread.configured && (
           <div className="empty">
             <p><strong>Le chat n'est pas encore activé.</strong></p>
-            <p>Sur le PC fixe, ajoute <code>TOWER_ANTHROPIC_API_KEY</code> dans <code>control-tower/.env</code>, puis relance la tour.</p>
+            <p>Claude répond avec ton abonnement, par l'exécutant du PC fixe : ajoute <code>TOWER_RUNNER_TOKEN</code> dans <code>control-tower/.env</code>, relance la tour, puis lance <code>runner\start-runner.cmd</code>.</p>
           </div>
         )}
         {thread?.configured && !messages.length && !live && <p className="quiet">{intro}</p>}

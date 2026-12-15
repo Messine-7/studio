@@ -224,6 +224,7 @@ def thread(client, project=""):
 
 def test_chat_exige_le_jeton_et_la_cle(client, monkeypatch):
     monkeypatch.setattr(chat.settings, "anthropic_api_key", "")
+    monkeypatch.setattr(chat.settings, "runner_token", "")  # ni clé API ni exécutant
     assert client.get("/api/chat").status_code == 401
     assert client.post("/api/chat", json={"message": "x"}).status_code == 401
     assert client.delete("/api/chat").status_code == 401

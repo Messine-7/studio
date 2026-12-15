@@ -226,3 +226,45 @@ def test_profil_par_defaut_selon_le_type(client):
     client.post(f"/api/missions/{m['id']}/cancel", headers=ADMIN)
     m = client.post("/api/projects/archivizai/missions", json={"kind": "audit"}, headers=ADMIN).json()
     assert m["profile"] == "docs"
+
+
+def test_chat_par_l_abonnement_via_l_executant(client, monkeypatch):
+    """Sans clé API, l'exécutant fait répondre Claude Code ; la balise de proposition n'est jamais affichée."""
+    import threading
+
+    from app import chat
+
+    monkeypatch.setattr(settings, "anthropic_api_key", "")
+    fil = client.get("/api/chat", headers=ADMIN).json()
+    assert fil["configured"] is True and fil["mode"] == "abonnement"
+
+    # Exécutant arrêté : refus clair, rien d'enregistré.
+    r = client.post("/api/chat", json={"message": "Une idée"}, headers=ADMIN)
+    assert r.status_code == 422 and "exécutant" in r.json()["detail"]
+
+    client.post("/api/runner/heartbeat", json={"host": "pc-fixe"}, headers=RUNNER)
+    out = {}
+    envoi = threading.Thread(target=lambda: out.update(r=client.post("/api/chat", json={"message": "Une appli de recettes"}, headers=ADMIN)))
+    envoi.start()
+    job = None
+    for _ in range(20):
+        job = client.post("/api/runner/chat/claim", json={}, headers=RUNNER).json()["chat"] if job is None else job
+        if job:
+            break
+    assert job and "proposer_projet n'existe pas" in job["system"]
+    assert any("Une appli de recettes" in b.get("text", "") for b in job["content"])
+
+    final = 'Bonne idée.\n\n<proposition>{"nom": "Recettes", "description": "Des recettes", "resume": "Cadrage"}</proposition>'
+    for morceau in ("Bonne idée.\n\n<prop", 'osition>{"nom": "Recettes", "description": "Des recettes", "resume": "Cadrage"}</proposition>'):
+        client.post(f"/api/runner/chat/{job['id']}/text", json={"text": morceau}, headers=RUNNER)
+    client.post(f"/api/runner/chat/{job['id']}/finish", json={"text": final}, headers=RUNNER)
+    envoi.join(10)
+
+    events = [json.loads(line) for line in out["r"].text.splitlines()]
+    affiche = "".join(e["text"] for e in events if e["type"] == "text")
+    assert "<prop" not in affiche and affiche.startswith("Bonne idée.")
+    done = events[-1]["message"]
+    assert done["content"] == "Bonne idée." and done["proposal"]["nom"] == "Recettes"
+    assert client.post("/api/runner/chat/inconnu/finish", json={}, headers=RUNNER).status_code == 404
+    assert client.post("/api/runner/chat/claim", json={}).status_code == 401
+    assert chat.split_proposal("Texte <proposition>pas du json</proposition>") == ("Texte", None)

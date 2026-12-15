@@ -222,6 +222,33 @@ def runner_claim(body: RunnerIn, db: DB):
     return {"mission": missions.claim(db, body.host)}
 
 
+class ChatTextIn(BaseModel):
+    text: str = Field(default="", max_length=200_000)
+
+
+class ChatFinishIn(BaseModel):
+    text: str = Field(default="", max_length=200_000)
+    error: str = Field(default="", max_length=2000)
+
+
+# Chat par l'abonnement : l'exécutant attend une question (jusqu'à 25 s), puis renvoie la réponse.
+@router.post("/runner/chat/claim", dependencies=[Depends(require_runner)])
+async def runner_chat_claim():
+    return {"chat": await chat.runner_claim()}
+
+
+@router.post("/runner/chat/{job_id}/text", dependencies=[Depends(require_runner)])
+async def runner_chat_text(job_id: str, body: ChatTextIn):
+    handle(chat.runner_text, job_id, body.text)
+    return {"status": "ok"}
+
+
+@router.post("/runner/chat/{job_id}/finish", dependencies=[Depends(require_runner)])
+async def runner_chat_finish(job_id: str, body: ChatFinishIn):
+    handle(chat.runner_finish, job_id, body.text, body.error)
+    return {"status": "ok"}
+
+
 @router.post("/missions/{mission_id}/progress", dependencies=[Depends(require_runner)])
 def mission_progress(mission_id: int, body: ProgressIn, db: DB):
     return handle(missions.progress, db, mission_id, body.activity, body.session_id)

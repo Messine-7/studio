@@ -40,7 +40,7 @@ docker compose up -d --build
 ```
 
 - Interface : http://localhost:8010 (saisis ton `TOWER_ADMIN_TOKEN` dans Réglages pour pouvoir valider).
-- Chat avec Claude : mets une clé API (https://platform.claude.com, facturée à l'usage) dans `TOWER_ANTHROPIC_API_KEY`, puis relance la commande ci-dessus. Sans clé, seul le chat est désactivé.
+- Chat avec Claude : il répond avec ton abonnement Claude, par l'exécutant du PC fixe (voir 1 bis), sans clé API. Une clé dans `TOWER_ANTHROPIC_API_KEY` (facturée à l'usage) le ferait passer par l'API à la place.
 - Depuis l'iPhone : lance une fois `tailscale serve --bg --set-path=/tower http://127.0.0.1:8010` sur le PC, puis ouvre https://<nom-complet-tailscale-du-pc>/tower (la racine reste au RAG local).
 - Ports : 8010 (API, MCP, interface) et 5435 (base, local uniquement), choisis pour ne pas gêner le RAG local (8000, 5433) ni ArchivizAI en dev (8001, 5434).
 
