@@ -29,8 +29,8 @@ Personne n'est là pour dire oui : tout ce qui n'est pas autorisé est refusé, 
 | Profil | Autorisé |
 | --- | --- |
 | docs (par défaut) | lire et écrire dans le projet et le second brain, recherche web, agents et skills du studio, outils de la tour, `python`, `uv run`, `git status/log/diff/add/commit` |
-| code (missions libres « peut modifier le code ») | en plus : `npm`, `node`, `pytest`, `uv`, `pip`, `docker compose build/run/ps/logs`, branches git |
-| jamais | `git push`, `ssh`, `scp`, `rsync`, `rm -rf`, `git reset --hard`, `docker compose down` |
+| code (missions libres « peut modifier le code ») | en plus : `npm`, `node`, `pytest`, `uv`, `pip`, `docker` (dans WSL), branches git, `git push`, `gh` (suivre les déploiements, créer et fusionner une PR). Vers `main`, seulement si tu l'as demandé dans la tour |
+| jamais | push forcé, `gh pr merge --admin`, `ssh`, `scp`, `rsync`, `rm -rf`, `git reset --hard`, `docker compose down -v`, lecture des `.env` |
 
 Une seule mission à la fois. Une mission attend si tu as une session Claude Code ouverte sur le même projet. Elle est arrêtée au bout de 2 heures (`max_minutes`).
 

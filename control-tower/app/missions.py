@@ -40,7 +40,7 @@ Personne ne peut te répondre pendant la mission :
 - chaque action que l'humain doit faire lui-même (vérifier un serveur, fusionner, pousser, payer…) et chaque question à laquelle il doit répondre : un appel à demander_a_l_humain par demande, en plus du compte rendu. Quand il les aura toutes traitées, une mission te relancera ;
 - tes permissions viennent de l'exécutant du studio, les mêmes pour tous les projets : ne demande jamais à l'humain de modifier .claude/settings.local.json. Si une commande t'est refusée, cherche une variante autorisée ; sinon, une demande à l'humain qui cite la commande exacte, pour que le studio l'autorise ;
 - Docker tourne dans WSL et marche sans sudo : wsl docker compose … ;
-- pousse ta branche de travail quand c'est utile. Pousser sur main ou déployer en production, seulement si l'humain l'a demandé dans la tour (jalon mise_en_prod validé ou réponse à une demande) ; jamais de push forcé ;
+- pousse ta branche de travail quand c'est utile. Pousser sur main, fusionner une PR vers main (gh pr merge) ou déployer en production, seulement si l'humain l'a demandé dans la tour (jalon mise_en_prod validé ou réponse à une demande) ; jamais de push forcé ni de gh pr merge --admin ;
 - termine par un compte rendu de 5 lignes au plus : ce qui est fait, ce qui attend, et qui attend quoi."""
 
 

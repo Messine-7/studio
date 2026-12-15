@@ -59,16 +59,19 @@ CODE_ALLOW = [
     "Bash(git push *)", "Bash(git push)",
     # Docker tourne dans WSL sur le PC fixe (sans sudo) ; « docker » seul, si un jour il est sous Windows.
     "Bash(wsl docker *)", "Bash(wsl -e docker *)", "Bash(docker *)",
-    # GitHub (gh, compte de l'humain) : suivre les déploiements et les PR. Pas de fusion ni de
-    # suppression ; les secrets et réglages du dépôt restent à l'humain.
+    # GitHub (gh, compte de l'humain) : suivre les déploiements et les PR, et les fusionner.
+    # Les consignes limitent la fusion vers main aux demandes de l'humain, et --admin est refusé.
+    # Pas de suppression ; les secrets et réglages du dépôt restent à l'humain.
     "Bash(gh run list*)", "Bash(gh run view*)", "Bash(gh run watch*)", "Bash(gh workflow list*)",
     "Bash(gh workflow view*)", "Bash(gh pr list*)", "Bash(gh pr view*)", "Bash(gh pr checks*)",
-    "Bash(gh pr create*)", "Bash(gh pr diff*)", "Bash(gh pr status*)", "Bash(gh repo view*)",
+    "Bash(gh pr create*)", "Bash(gh pr merge*)", "Bash(gh pr diff*)", "Bash(gh pr status*)", "Bash(gh repo view*)",
     "Bash(gh auth status*)",
 ]
 DENY = [
     "Bash(git push --force*)", "Bash(git push -f*)", "Bash(git push * --force*)", "Bash(git push * -f*)",
     "Bash(git push * +*)", "Bash(git push --delete *)", "Bash(git push * --delete *)",
+    # Fusion qui contourne les protections de la branche.
+    "Bash(gh pr merge*--admin*)",
     "Bash(git reset --hard *)", "Bash(git clean *)", "Bash(git rebase *)",
     "Bash(ssh *)", "Bash(scp *)", "Bash(rsync *)", "Bash(rm -rf *)", "Bash(rm -r *)",
     # Les données des bases Docker : jamais effacées sans l'humain.
