@@ -45,7 +45,7 @@ IMAGE_RECENT = 10
 # Vidéos : Claude ne lit pas la vidéo elle-même. L'interface en extrait des images réparties sur
 # toute la durée, envoyées comme des photos avec le nom de la vidéo et l'instant de chacune.
 VIDEOS_PER_MESSAGE = 2
-FRAMES_PER_VIDEO = 8
+FRAMES_PER_VIDEO = s.VIDEO_FRAMES_MAX
 # L'API refuse plus de 100 images par requête : l'historique en renvoie au plus autant.
 IMAGE_BUDGET = 60
 # Images confiées à une mission (photos et images de vidéos).
@@ -451,7 +451,7 @@ def launch_mission(db: Session, project_id: int, question_id: int, consigne: str
         images = [x for x in row.images or [] if x["data"]] + images
     images = images[-MISSION_IMAGES:]
     pieces = s._attachments(
-        [{"nom": _nom_piece(i, x), "media_type": x["media_type"], "data": x["data"]} for i, x in enumerate(images, 1)],
+        [{"nom": _nom_piece(i, x), "media_type": x["media_type"], "data": x["data"], "video": x.get("video")} for i, x in enumerate(images, 1)],
         project_id=project_id,
         limit=MISSION_IMAGES,
     )

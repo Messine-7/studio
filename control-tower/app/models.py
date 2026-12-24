@@ -126,6 +126,8 @@ class PieceJointe(Base):
     taille: Mapped[int] = mapped_column(Integer)
     # Chargé seulement quand on lit le fichier : les listes de pièces jointes restent légères.
     data: Mapped[bytes] = deferred(mapped_column(LargeBinary))
+    # Image extraite d'une vidéo par l'interface : nom de la vidéo (l'instant est dans `nom`).
+    video: Mapped[str | None] = mapped_column(String(200), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=now)
 
 

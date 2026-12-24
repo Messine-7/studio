@@ -510,6 +510,29 @@ def test_pieces_jointes_aux_commentaires(client):
     assert client.get("/api/projects/archivizai").json()["features"][0]["pieces_jointes"] == []
 
 
+def test_video_jointe_a_un_commentaire(client):
+    """Une vidéo arrive en images extraites : elle compte pour un fichier et les agents savent d'où elles viennent."""
+    tool("creer_projet", nom="ArchivizAI")
+    jalon = tool("demander_validation", slug="archivizai", type_jalon="stack", titre="Stack", resume="Django")
+    url = f"/api/milestones/{jalon['id']}/decision"
+    image = lambda video, t: {"nom": f"video-demo-a-{t}s.jpg", "media_type": "image/png", "data": PNG, "video": video}
+
+    # 9 images pour une vidéo, ou 6 fichiers en tout (une vidéo compte pour un) : refusé.
+    trop = [image("demo.mov", t) for t in range(9)]
+    six = [image(f"v{i}.mov", 1) for i in range(2)] + [{"nom": f"{i}.png", "media_type": "image/png", "data": PNG} for i in range(4)]
+    for pieces in (trop, six):
+        assert client.post(url, json={"status": "valide", "pieces_jointes": pieces}, headers=ADMIN).status_code == 422
+
+    # 4 photos et une vidéo de 8 images : accepté.
+    pieces = [{"nom": f"{i}.png", "media_type": "image/png", "data": PNG} for i in range(4)] + [image("demo.mov", t) for t in range(8)]
+    r = client.post(url, json={"status": "valide", "pieces_jointes": pieces}, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    lues = tool("lire_validation", id_jalon=jalon["id"])["pieces_jointes"]
+    assert len(lues) == 12 and "video" not in lues[0] and lues[4]["video"] == "demo.mov"
+    lue = mcp_server.lire_piece_jointe(id_piece=lues[4]["id"])
+    assert "vidéo « demo.mov »" in lue[0] and lue[1].to_image_content().mime_type == "image/png"
+
+
 def test_piece_jointe_pdf_lue_en_texte():
     import base64
     import io

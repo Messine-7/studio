@@ -49,20 +49,30 @@ ATTACHMENT_TYPES = {
 }
 ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
 ATTACHMENTS_PER_COMMENT = 5
+# Une vidéo arrive en images extraites par l'interface (Claude ne lit pas la vidéo) : elle compte
+# pour un seul fichier, avec 8 images au plus.
+VIDEO_FRAMES_MAX = 8
 
 
 def _attachments(files: list[dict] | None, limit: int = ATTACHMENTS_PER_COMMENT, **target) -> list[m.PieceJointe]:
     """Pièces jointes envoyées par l'interface ({nom, media_type, data en base64}), contrôlées.
     `limit` : plus élevée pour les images du chat confiées à une mission."""
     files = files or []
-    if len(files) > limit:
+    videos: dict[str, int] = {}
+    for f in files:
+        if f.get("video"):
+            videos[f["video"]] = videos.get(f["video"], 0) + 1
+    if sum(1 for f in files if not f.get("video")) + len(videos) > limit:
         raise Invalid(f"{limit} pièces jointes au plus par commentaire")
+    if any(n > VIDEO_FRAMES_MAX for n in videos.values()):
+        raise Invalid(f"{VIDEO_FRAMES_MAX} images au plus par vidéo")
     out = []
     for f in files:
         nom = (f.get("nom") or "").strip().replace("/", "_").replace("\\", "_")[:200] or "piece-jointe"
         media_type = (f.get("media_type") or "").split(";")[0].strip().lower()
-        if media_type not in ATTACHMENT_TYPES:
-            raise Invalid(f"{nom} : format non pris en charge (images, PDF, texte, Markdown, CSV ou JSON)")
+        video = (f.get("video") or "").strip()[:200] or None
+        if media_type not in ATTACHMENT_TYPES or (video and not media_type.startswith("image/")):
+            raise Invalid(f"{nom} : format non pris en charge (images, vidéos, PDF, texte, Markdown, CSV ou JSON)")
         try:
             data = base64.b64decode(f.get("data") or "", validate=True)
         except (binascii.Error, ValueError):
@@ -71,7 +81,7 @@ def _attachments(files: list[dict] | None, limit: int = ATTACHMENTS_PER_COMMENT,
             raise Invalid(f"{nom} : fichier vide")
         if len(data) > ATTACHMENT_MAX_BYTES:
             raise Invalid(f"{nom} : trop lourd, 10 Mo au plus")
-        out.append(m.PieceJointe(nom=nom, media_type=media_type, taille=len(data), data=data, **target))
+        out.append(m.PieceJointe(nom=nom, media_type=media_type, taille=len(data), data=data, video=video, **target))
     return out
 
 
@@ -530,4 +540,7 @@ def to_dict(obj) -> dict[str, Any]:
 
 def attachment_info(piece: m.PieceJointe) -> dict[str, Any]:
     """Ce qu'on montre d'une pièce jointe sans son contenu (lisible avec lire_piece_jointe)."""
-    return {"id": piece.id, "nom": piece.nom, "media_type": piece.media_type, "taille": piece.taille}
+    info = {"id": piece.id, "nom": piece.nom, "media_type": piece.media_type, "taille": piece.taille}
+    if piece.video:
+        info["video"] = piece.video  # image extraite de cette vidéo, à l'instant indiqué dans son nom
+    return info

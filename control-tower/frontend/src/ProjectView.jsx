@@ -79,12 +79,13 @@ function FeatureRow({ feature: f, onChange }) {
     setBusy("");
   }
 
-  async function drop(piece) {
-    if (!window.confirm(`Retirer ${piece.nom} ?`)) return;
+  // Une vidéo arrive avec toutes ses images : elles se retirent ensemble.
+  async function drop(pieces, label) {
+    if (!window.confirm(`Retirer ${label} ?`)) return;
     setError("");
     setBusy("drop");
     try {
-      await remove(`/pieces-jointes/${piece.id}`);
+      for (const piece of pieces) await remove(`/pieces-jointes/${piece.id}`);
       onChange();
     } catch (e) {
       setError(e.message);

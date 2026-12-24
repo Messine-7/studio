@@ -14,3 +14,11 @@ L'humain veut joindre une vidéo à un message du chat, comme une photo (par exe
 - **Serveur (`app/chat.py`, `app/api.py`) :** chaque image extraite porte `video` (nom), `t` et `duree` (secondes), gardés dans `chat_messages.images`. Avant ces images, Claude reçoit une ligne qui dit de quelle vidéo elles viennent et à quels instants. Pour ne pas dépasser la limite de l'API, l'historique renvoie au plus 60 images (les plus récentes d'abord).
 - **Missions :** les 20 dernières images du fil depuis la mission précédente (photos et images de vidéos) sont confiées à la mission. Les images extraites d'une vidéo sont nommées `video-<nom>-a-<instant>s.jpg`, et la consigne précise que la vidéo elle-même n'est pas disponible.
 - **Test :** `test_chat_avec_video`.
+
+## Vidéos dans les commentaires
+
+- **Où :** les décisions sur un jalon, les réponses aux demandes et les observations sur une fonctionnalité acceptent aussi une vidéo, par « Joindre un fichier » ou Ctrl+V (`frontend/src/Attachments.jsx`).
+- **Même principe que dans le chat :** la vidéo part en 2 à 8 images extraites, nommées `video-<nom>-a-<instant>s.jpg`. Ces images comptent pour un seul fichier dans la limite de 5 par commentaire. Avant l'envoi, la vidéo s'affiche en une ligne avec sa durée ; une fois envoyée, en planche de ses images. Retirer une vidéo d'une observation retire toutes ses images.
+- **Stockage :** une colonne `video` (nom de la vidéo) s'ajoute à la table `pieces_jointes`, et le champ `video` apparaît dans `pieces_jointes` pour les agents. Les images des vidéos du chat confiées à une mission la renseignent aussi.
+- **Agents :** `lire_piece_jointe` précise qu'une image vient de telle vidéo et invite à lire les autres images de la même vidéo. Les consignes du serveur MCP le disent aussi (`app/mcp_server.py`).
+- **Test :** `test_video_jointe_a_un_commentaire`.

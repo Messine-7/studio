@@ -446,4 +446,9 @@ button.link:active:not(:disabled) { transform: none; opacity: .7; }
 .attach-list li > svg, .attach-list a > svg { flex: none; margin: 0 12px; color: var(--muted); }
 .attach-name { flex: 1; min-width: 0; overflow-wrap: anywhere; font-size: .9375rem; }
 .attach-name small { display: block; color: var(--muted); font-size: .8125rem; }
+.attach-film { margin-right: 4px; vertical-align: -2px; color: var(--muted); }
+.attach-video { flex: 1; display: grid; gap: 6px; min-width: 0; padding: 2px 0; }
+.attach-frames { display: flex; flex-wrap: wrap; gap: 4px; }
+.attach-list .attach-frames a { flex: none; min-height: 0; }
+.attach-list .attach-frames img { width: 64px; height: 44px; }
 .attach-list .icon { min-height: 44px; border: 0; background: none; color: var(--muted); }

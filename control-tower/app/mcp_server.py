@@ -23,7 +23,8 @@ mcp = MCPServer(
         "dans l'interface. Vérifie la réponse avec lire_validation avant de continuer. Ce que l'humain "
         "doit faire lui-même ou une question à lui poser : demander_a_l_humain, une demande par appel. "
         "Quand un jalon, une demande ou une fonctionnalité a des pieces_jointes, lis chacune avec "
-        "lire_piece_jointe : elles font partie du commentaire de l'humain."
+        "lire_piece_jointe : elles font partie du commentaire de l'humain. Celles qui ont un champ video "
+        "sont des images extraites, dans l'ordre, d'une vidéo de l'humain."
     ),
 )
 
@@ -183,6 +184,11 @@ def lire_piece_jointe(id_piece: int) -> list[str | Image]:
         except s.NotFound as exc:
             return [json.dumps({"erreur": str(exc)}, ensure_ascii=False)]
         head = f"Pièce jointe {piece.id} : {piece.nom} ({piece.media_type}, {piece.taille} octets)"
+        if piece.video:
+            head += (
+                f"\nImage extraite de la vidéo « {piece.video} » de l'humain, à l'instant indiqué dans son nom ; "
+                "la vidéo elle-même n'est pas disponible. Lis aussi les autres images de cette vidéo."
+            )
         if piece.media_type.startswith("image/"):
             return [head, Image(data=piece.data, format=piece.media_type.removeprefix("image/"))]
         try:

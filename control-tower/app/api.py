@@ -52,9 +52,11 @@ class PieceJointeIn(BaseModel):
     nom: str = Field(default="", max_length=300)
     media_type: str = Field(max_length=100)
     data: str = Field(max_length=14_000_000)  # base64 d'au plus 10 Mo
+    video: str = Field(default="", max_length=200)  # image extraite de cette vidéo par l'interface
 
 
-Pieces = Annotated[list[PieceJointeIn], Field(default_factory=list, max_length=5)]
+# 5 fichiers, dont chaque vidéo compte pour un (8 images au plus) : services._attachments contrôle.
+Pieces = Annotated[list[PieceJointeIn], Field(default_factory=list, max_length=40)]
 
 
 class DecisionIn(BaseModel):
