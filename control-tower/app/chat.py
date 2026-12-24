@@ -42,6 +42,14 @@ IMAGE_TYPES = {"image/jpeg", "image/png", "image/gif", "image/webp"}
 IMAGE_MAX_BYTES = 5 * 1024 * 1024
 IMAGES_PER_MESSAGE = 4
 IMAGE_RECENT = 10
+# Vidéos : Claude ne lit pas la vidéo elle-même. L'interface en extrait des images réparties sur
+# toute la durée, envoyées comme des photos avec le nom de la vidéo et l'instant de chacune.
+VIDEOS_PER_MESSAGE = 2
+FRAMES_PER_VIDEO = 8
+# L'API refuse plus de 100 images par requête : l'historique en renvoie au plus autant.
+IMAGE_BUDGET = 60
+# Images confiées à une mission (photos et images de vidéos).
+MISSION_IMAGES = 20
 
 COMMUN = """Tu es Claude, l'interlocuteur de l'humain dans la tour de contrôle du studio LOUK, \
 une agence dev + marketing simulée par des agents Claude Code.
@@ -189,10 +197,20 @@ def mode() -> str:
 
 
 def check_images(images: list[dict] | None) -> list[dict]:
-    """Images jointes : format, taille et base64 valides, sinon un message clair."""
+    """Images jointes (photos et images extraites d'une vidéo) : nombre, format, taille et base64
+    valides, sinon un message clair."""
     images = images or []
-    if len(images) > IMAGES_PER_MESSAGE:
+    photos = [x for x in images if not x.get("video")]
+    if len(photos) > IMAGES_PER_MESSAGE:
         raise s.Invalid(f"{IMAGES_PER_MESSAGE} images au plus par message")
+    videos: dict[str, int] = {}
+    for x in images:
+        if x.get("video"):
+            videos[x["video"]] = videos.get(x["video"], 0) + 1
+    if len(videos) > VIDEOS_PER_MESSAGE:
+        raise s.Invalid(f"{VIDEOS_PER_MESSAGE} vidéos au plus par message")
+    if any(n > FRAMES_PER_VIDEO for n in videos.values()):
+        raise s.Invalid(f"{FRAMES_PER_VIDEO} images au plus par vidéo")
     out = []
     for image in images:
         media_type, data = image.get("media_type", ""), image.get("data", "")
@@ -206,8 +224,39 @@ def check_images(images: list[dict] | None) -> list[dict]:
             raise s.Invalid("L'image est arrivée vide : recharge la page, puis joins-la de nouveau")
         if size > IMAGE_MAX_BYTES:
             raise s.Invalid("Image trop lourde : 5 Mo au plus")
-        out.append({"media_type": media_type, "data": data})
+        item = {"media_type": media_type, "data": data}
+        if image.get("video"):
+            item |= {"video": str(image["video"])[:200], "t": round(float(image.get("t") or 0), 1), "duree": round(float(image.get("duree") or 0), 1)}
+        out.append(item)
     return out
+
+
+def _secondes(t: float) -> str:
+    t = round(t)
+    return f"{t} s" if t < 60 else f"{t // 60} min {t % 60:02d} s"
+
+
+def _image_blocks(images: list[dict]) -> list[dict[str, Any]]:
+    """Blocs image pour Claude ; les images d'une vidéo sont précédées de ce qu'elles montrent."""
+    blocks: list[dict[str, Any]] = []
+    for index, x in enumerate(images):
+        video = x.get("video")
+        if video and (index == 0 or images[index - 1].get("video") != video):
+            instants = ", ".join(_secondes(y["t"]) for y in images if y.get("video") == video)
+            blocks.append({"type": "text", "text": (
+                f"[Vidéo « {video} » ({_secondes(x.get('duree') or 0)}) : tu ne la vois pas en entier, "
+                f"seulement ces images extraites, dans l'ordre, à {instants}]"
+            )})
+        blocks.append({"type": "image", "source": {"type": "base64", "media_type": x["media_type"], "data": x["data"]}})
+    return blocks
+
+
+def _jointes(images: list[dict]) -> str:
+    """« 2 image(s) et 1 vidéo » : ce que l'humain a joint, pour les mentions dans l'historique."""
+    photos = sum(1 for x in images if not x.get("video"))
+    videos = len({x["video"] for x in images if x.get("video")})
+    parts = [f"{photos} image(s)"] * bool(photos) + [f"{videos} vidéo(s)"] * bool(videos)
+    return " et ".join(parts)
 
 
 def _user_content(text: str, images: list[dict] | None, recent: bool) -> str | list[dict[str, Any]]:
@@ -220,12 +269,9 @@ def _user_content(text: str, images: list[dict] | None, recent: bool) -> str | l
         if not images:
             return text
     if not recent:
-        note = f"[{len(images)} image(s) jointe(s) plus tôt, plus renvoyée(s)]"
+        note = f"[{_jointes(images)} jointe(s) plus tôt, plus renvoyée(s)]"
         return f"{note}\n\n{text}" if text else note
-    blocks: list[dict[str, Any]] = [
-        {"type": "image", "source": {"type": "base64", "media_type": x["media_type"], "data": x["data"]}} for x in images
-    ]
-    return blocks + ([{"type": "text", "text": text}] if text else [])
+    return _image_blocks(images) + ([{"type": "text", "text": text}] if text else [])
 
 
 def api_messages(rows: list[m.ChatMessage]) -> list[dict[str, Any]]:
@@ -233,13 +279,20 @@ def api_messages(rows: list[m.ChatMessage]) -> list[dict[str, Any]]:
     rows = rows[-HISTORY:]
     while rows and rows[0].role != "user":
         rows = rows[1:]
+    # Images renvoyées : celles des derniers messages, sans dépasser le budget (les plus récentes d'abord).
+    garder, total = set(), 0
+    for index in range(len(rows) - 1, max(len(rows) - IMAGE_RECENT, 0) - 1, -1):
+        nombre = len([x for x in rows[index].images or [] if x["data"]])
+        if rows[index].role == "user" and nombre and total + nombre <= IMAGE_BUDGET:
+            garder.add(index)
+            total += nombre
     out, rappel = [], ""
     for index, row in enumerate(rows):
         content = row.content
         if row.role == "user" and rappel:
             content, rappel = f"{rappel}\n\n{content}", ""
         if row.role == "user":
-            content = _user_content(content, row.images, recent=index >= len(rows) - IMAGE_RECENT)
+            content = _user_content(content, row.images, recent=index in garder)
         if row.proposal:
             rappel = (
                 "<note_tour>La tour a affiché ta proposition ; l'humain n'a pas créé le projet à ce stade : "
@@ -263,7 +316,7 @@ def start(db: Session, slug: str, text: str, images: list[dict] | None = None) -
         raise s.Invalid("Le chat n'est pas configuré : il passe par l'exécutant du PC fixe (TOWER_RUNNER_TOKEN dans control-tower/.env).")
     images = check_images(images)
     if not text.strip() and not images:
-        raise s.Invalid("Écris un message ou joins une image avant d'envoyer")
+        raise s.Invalid("Écris un message ou joins une image ou une vidéo avant d'envoyer")
     project_id = _project_id(db, slug)
     _check_free(project_id)
     if mode() == "abonnement":
@@ -396,16 +449,30 @@ def launch_mission(db: Session, project_id: int, question_id: int, consigne: str
         if row.mission_id:
             break
         images = [x for x in row.images or [] if x["data"]] + images
+    images = images[-MISSION_IMAGES:]
     pieces = s._attachments(
-        [{"nom": f"chat-{i}.{x['media_type'].split('/')[1]}", **x} for i, x in enumerate(images[-IMAGES_PER_MESSAGE:], 1)],
+        [{"nom": _nom_piece(i, x), "media_type": x["media_type"], "data": x["data"]} for i, x in enumerate(images, 1)],
         project_id=project_id,
+        limit=MISSION_IMAGES,
     )
     if pieces:
         db.add_all(pieces)
         db.flush()
         ids = ", ".join(str(p.id) for p in pieces)
         consigne += f"\n\nImages jointes par l'humain, à lire avec lire_piece_jointe avant de commencer : {ids}"
+        if any(x.get("video") for x in images):
+            consigne += (
+                "\nCelles nommées « video-… » sont extraites d'une vidéo de l'humain, dans l'ordre, "
+                "à l'instant indiqué dans leur nom : la vidéo elle-même n'est pas disponible."
+            )
     return missions.create(db, project.slug, "libre", instructions=consigne, reason="Demandée dans le chat", queue=True)
+
+
+def _nom_piece(index: int, image: dict) -> str:
+    if not image.get("video"):
+        return f"chat-{index}.{image['media_type'].split('/')[1]}"
+    base = re.sub(r"[^\w-]+", "-", image["video"].rsplit(".", 1)[0]).strip("-")[:60] or "video"
+    return f"video-{base}-a-{image['t']:g}s.jpg"
 
 
 def _close(queue: asyncio.Queue, project_id: int | None, question_id: int, saved: bool, error: str) -> None:

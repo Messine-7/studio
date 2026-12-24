@@ -424,6 +424,35 @@ def test_chat_avec_image(client, claude):
 PNG = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8DwHwAFBQIAX8jx0gAAAABJRU5ErkJggg=="
 
 
+def test_chat_avec_video(client, claude, monkeypatch):
+    """Une vidéo arrive en images extraites par l'interface : Claude sait d'où elles viennent, la mission aussi."""
+    monkeypatch.setattr(chat.settings, "runner_token", "runner-test")
+    tool("creer_projet", nom="ArchivizAI", chemin_local=r"D:\\DATA\\archi")
+    frames = [{"media_type": "image/png", "data": PNG, "video": "bug menu.mov", "t": t, "duree": 9.4} for t in (1.6, 4.7, 7.8)]
+    fake = claude(text="Je corrige le menu.<mission>Corriger le menu qui saute.</mission>")
+    body = {"project": "archivizai", "message": "Le menu saute", "images": [{"media_type": "image/png", "data": PNG}, *frames]}
+    r = client.post("/api/chat", json=body, headers=ADMIN)
+    assert r.status_code == 200, r.text
+    contenu = fake.calls[0]["messages"][0]["content"]
+    assert [b["type"] for b in contenu] == ["image", "text", "image", "image", "image", "text"]
+    assert "bug menu.mov" in contenu[1]["text"] and "2 s, 5 s, 8 s" in contenu[1]["text"]
+    gardees = thread(client, "archivizai")["messages"][0]["images"]
+    assert gardees[1]["video"] == "bug menu.mov" and gardees[1]["t"] == 1.6
+
+    consigne = client.get("/api/missions?limit=1").json()[0]["instructions"]
+    assert "extraites d'une vidéo" in consigne
+    ids = [int(x) for x in consigne.split("avant de commencer : ")[1].split("\n")[0].split(", ")]
+    assert len(ids) == 4
+    nom = client.get(f"/api/pieces-jointes/{ids[1]}").headers["content-disposition"]
+    assert "video-bug-menu-a-1.6s.jpg" in nom
+
+    # Trop d'images pour une vidéo, ou trop de vidéos : refusé.
+    trop = [{**frames[0], "t": i} for i in range(9)]
+    trois = [{**frames[0], "video": f"v{i}.mp4"} for i in range(3)]
+    for images in (trop, trois):
+        assert client.post("/api/chat", json={"project": "archivizai", "message": "", "images": images}, headers=ADMIN).status_code == 422
+
+
 def b64(text: str) -> str:
     import base64
 

@@ -172,3 +172,61 @@ export async function shrink(file, maxSide = 1568) {
   if (!url.startsWith("data:image/jpeg")) throw new Error(`Image impossible à convertir : ${file.name || "sans nom"}`);
   return { media_type: "image/jpeg", data: url.slice(url.indexOf(",") + 1) };
 }
+
+// Vidéo jointe au chat : Claude ne lit pas une vidéo, l'interface en extrait donc des images
+// réparties sur toute la durée (une toutes les 3 s environ, 8 au plus), envoyées comme des photos.
+// La vidéo elle-même ne quitte pas le téléphone.
+export const FRAMES_PER_VIDEO = 8;
+export async function videoFrames(file, maxSide = 1024) {
+  const url = URL.createObjectURL(file);
+  const video = document.createElement("video");
+  video.muted = true;
+  video.playsInline = true;
+  video.preload = "auto";
+  const unreadable = () => new Error(`Vidéo illisible par ce navigateur : ${file.name || "sans nom"}`);
+  const wait = (event) => new Promise((resolve, reject) => {
+    const timer = setTimeout(() => reject(unreadable()), 15000);
+    video.addEventListener(event, () => { clearTimeout(timer); resolve(); }, { once: true });
+    video.addEventListener("error", () => { clearTimeout(timer); reject(unreadable()); }, { once: true });
+  });
+  try {
+    video.src = url;
+    await wait("loadeddata");
+    let duration = video.duration;
+    if (!Number.isFinite(duration)) {
+      // Vidéo enregistrée par un navigateur (WebM) : la durée n'est connue qu'en allant à la fin.
+      video.currentTime = 1e7;
+      await wait("seeked");
+      duration = video.duration;
+      if (!Number.isFinite(duration)) duration = video.currentTime;
+    }
+    if (!video.videoWidth || !(duration > 0)) throw unreadable();
+    const count = Math.min(FRAMES_PER_VIDEO, Math.max(2, Math.ceil(duration / 3)));
+    const scale = Math.min(1, maxSide / Math.max(video.videoWidth, video.videoHeight));
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.round(video.videoWidth * scale);
+    canvas.height = Math.round(video.videoHeight * scale);
+    const ctx = canvas.getContext("2d");
+    const frames = [];
+    for (let i = 0; i < count; i++) {
+      const t = ((i + 0.5) * duration) / count;
+      video.currentTime = t;
+      await wait("seeked");
+      ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+      const data = canvas.toDataURL("image/jpeg", 0.8);
+      if (!data.startsWith("data:image/jpeg")) throw unreadable();
+      frames.push({ media_type: "image/jpeg", data: data.slice(data.indexOf(",") + 1), video: file.name || "video", t: Math.round(t * 10) / 10, duree: Math.round(duration * 10) / 10 });
+    }
+    return frames;
+  } finally {
+    video.removeAttribute("src");
+    video.load();
+    URL.revokeObjectURL(url);
+  }
+}
+
+// « 1 min 05 s » : durée d'une vidéo jointe.
+export function seconds(t) {
+  const s = Math.round(t);
+  return s < 60 ? `${s} s` : `${Math.floor(s / 60)} min ${String(s % 60).padStart(2, "0")} s`;
+}

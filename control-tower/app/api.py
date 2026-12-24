@@ -89,12 +89,16 @@ class AgentRunIn(BaseModel):
 class ChatImageIn(BaseModel):
     media_type: str
     data: str = Field(max_length=7_000_000)  # base64 d'au plus 5 Mo
+    # Image extraite d'une vidéo par l'interface : nom de la vidéo, instant et durée en secondes.
+    video: str = Field(default="", max_length=200)
+    t: float = Field(default=0, ge=0)
+    duree: float = Field(default=0, ge=0)
 
 
 class ChatIn(BaseModel):
     project: str = ""  # vide = fil « nouveau projet »
     message: str = Field(default="", max_length=20000)
-    images: list[ChatImageIn] = Field(default_factory=list, max_length=4)
+    images: list[ChatImageIn] = Field(default_factory=list, max_length=20)  # 4 photos + 2 vidéos de 8 images
 
 
 class ChatProjectIn(BaseModel):

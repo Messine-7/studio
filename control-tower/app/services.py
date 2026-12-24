@@ -51,11 +51,12 @@ ATTACHMENT_MAX_BYTES = 10 * 1024 * 1024
 ATTACHMENTS_PER_COMMENT = 5
 
 
-def _attachments(files: list[dict] | None, **target) -> list[m.PieceJointe]:
-    """Pièces jointes envoyées par l'interface ({nom, media_type, data en base64}), contrôlées."""
+def _attachments(files: list[dict] | None, limit: int = ATTACHMENTS_PER_COMMENT, **target) -> list[m.PieceJointe]:
+    """Pièces jointes envoyées par l'interface ({nom, media_type, data en base64}), contrôlées.
+    `limit` : plus élevée pour les images du chat confiées à une mission."""
     files = files or []
-    if len(files) > ATTACHMENTS_PER_COMMENT:
-        raise Invalid(f"{ATTACHMENTS_PER_COMMENT} pièces jointes au plus par commentaire")
+    if len(files) > limit:
+        raise Invalid(f"{limit} pièces jointes au plus par commentaire")
     out = []
     for f in files:
         nom = (f.get("nom") or "").strip().replace("/", "_").replace("\\", "_")[:200] or "piece-jointe"
